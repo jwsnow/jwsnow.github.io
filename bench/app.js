@@ -1,6 +1,6 @@
-import { GOOGLE_INK_RENDERER, GoogleInkStrokeModeler, modelGoogleInkStroke } from './google-ink-modeler.js?v=5.8.72';
+import { GOOGLE_INK_RENDERER, GoogleInkStrokeModeler, modelGoogleInkStroke } from './google-ink-modeler.js?v=5.8.73';
 
-const APP_VERSION = '5.8.72';
+const APP_VERSION = '5.8.73';
 
 const PDFJS_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.2.108/build/pdf.mjs';
 const PDFJS_WORKER_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.2.108/build/pdf.worker.mjs';
@@ -2617,6 +2617,18 @@ function uniqueArchivePdfPath(path,used) {
 }
 async function exportWholeLibraryAsPdfsStaged() {
   if(wholeLibraryPdfArchiveInProgress)return;
+  // An early Files tap can arrive after IndexedDB opens but before the
+  // initial records/session restoration completes. Never start another full
+  // database scan concurrently with initial hydration on iPad/WebKit.
+  if (state.libraryInitializing || (state.startupRestoreInProgress && !state.startupRestoreCompleted)) {
+    addInkDiagnostic('library-pdf-archive-blocked-during-startup',null,{
+      startupAttempt:state.libraryStartupAttempt || 0,
+      libraryReady:!!state.libraryReady,
+    });
+    if(els.libraryBackupProgress)els.libraryBackupProgress.textContent='Library is still loading. Wait until the Library has finished restoring, then export PDFs.';
+    setStatus('Library is still loading — export not started');
+    return;
+  }
   if (!state.libraryReady && !(await ensureLibraryConnection())){setStatus('Local Library is not available');return;}
   wholeLibraryPdfArchiveInProgress=true;
   if(els.libraryPdfArchiveBtn)els.libraryPdfArchiveBtn.disabled=true;
@@ -2672,11 +2684,30 @@ async function exportWholeLibraryAsPdfsStaged() {
     const used=new Set();
     writePdfArchiveAttemptCheckpoint('whole-library','preparing',{completed,total});
     async function exportEntry(name,pages) {
-      const sourceLookup=await loadArchiveExportSources(pages);
+      // Stage checkpoints survive a WebKit termination; unlike a single
+      // document-start marker they identify whether the interruption occurred
+      // reading source bytes, rebuilding the PDF, or writing the ZIP entry.
+      const pageCount=pages?.length||0;
+      const sourceCount=pagesReferencedSourceIds(pages||[]).size;
+      writePdfArchiveAttemptCheckpoint('whole-library','source-read',{
+        completed,total,index:completed+1,pageCount,sourceCount,bytes:bytesWritten,
+      });
+      let sourceLookup=null;
       const sourcePdfCache=new Map();
       try {
+        sourceLookup=await loadArchiveExportSources(pages);
+        let sourceBytes=0;
+        for(const source of sourceLookup.values())sourceBytes+=source.bytes?.byteLength||0;
+        writePdfArchiveAttemptCheckpoint('whole-library','pdf-build',{
+          completed,total,index:completed+1,pageCount,sourceCount,sourceBytes,bytes:bytesWritten,
+        });
         const result=await buildPdfBytes(pages||[],{sourcePdfCache,sourceLookup});
         const bytes=result instanceof Uint8Array ? result : new Uint8Array(result);
+        const entryBytes=bytes.byteLength;
+        writePdfArchiveAttemptCheckpoint('whole-library','zip-write',{
+          completed,total,index:completed+1,pageCount,sourceCount,sourceBytes,
+          entryBytes,bytes:bytesWritten,
+        });
         const transfer=bytes.byteOffset===0&&bytes.byteLength===bytes.buffer.byteLength
           ?bytes:bytes.slice();
         const reply=await request({type:'add',path:name,bytes:transfer},[transfer.buffer]);
@@ -9845,6 +9876,18 @@ async function registerServiceWorker() {
       navigator.serviceWorker.addEventListener('controllerchange', () => {
         if (updateReloadStarted) return;
         updateReloadStarted = true;
+        const archiveActive=wholeLibraryPdfArchiveInProgress;
+        addInkDiagnostic('service-worker-controllerchange',null,{archiveActive});
+        writeDiagnosticHealthBreadcrumb('service-worker-controllerchange');
+        if (archiveActive) {
+          // Installing a new service worker must not discard a partially
+          // prepared Library PDF archive. Running JS is unaffected by the
+          // new controller; the updated app loads on a later normal relaunch.
+          setStatus('Workbench update installed. PDF archive continues; relaunch after downloading.');
+          return;
+        }
+        addInkDiagnostic('service-worker-reload-requested',null,{archiveActive:false});
+        writeDiagnosticHealthBreadcrumb('service-worker-reload-requested');
         location.reload();
       }, { once: true });
     }

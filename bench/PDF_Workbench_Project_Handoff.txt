@@ -1,3 +1,27 @@
+PDF WORKBENCH — CURRENT CONTINUATION UPDATE — 2026-11-25 — BASELINE 5.8.73-exp
+
+Continue from pdf-workbench-m5.8.73-exp.zip. Based on m5.8.72-exp and diagnostics PDF-Workbench-Saved-Diagnostics-2026-11-25_11-54.zip.
+
+WHAT THE 11:54 DIAGNOSTIC SHOWED
+- Runtime after the first attempted export started PDF archive preparation at 0/0 while the initial Library records were still being loaded, then restarted. This was a startup/export concurrency risk, not a reported PDF export exception.
+- On second attempt, 210/281 archive documents completed; the interrupted document was #211 `rolls 2.pdf`. No JavaScript exception; app runtime restarted. Cause unproven (memory pressure during building/OS termination or intentional worker-driven update still possible).
+- Editable backup succeeded (stored diagnostic checkpoint on m5.8.71, 315 completed entries, 783027129 bytes). This strongly supports basic readability of the stored Library and ability to stage large backup archives, but editable backup doesn't reconstruct conventional PDFs.
+- Crucial: m5.8.72 already streams completed archive entries via pdf-archive-worker.js to OPFS. It does NOT keep a JSZip archive containing all prior PDF results in main-thread memory. Do not revert to that disproved hypothesis.
+
+MILESTONE 5.8.73 CHANGES
+1. Guard iPad full-library PDF export while state.libraryInitializing/startupRestoreInProgress; do not start a competing Library refresh during initial restoration. Provides status and diagnostic event.
+2. Write more granular durable PDF archive progress checkpoints: source-read, pdf-build, zip-write, with counts and sizes, to identify the phase where any future runtime termination occurs.
+3. Instrument service-worker controllerchange/reload events; defer automatic reload if a whole-Library PDF archive is in progress. This is defensive; there is no proof that a service-worker update caused the observed restart.
+4. Version labels and cache bumped to m5.8.73. Everything else including iPad toolbar layout unchanged.
+
+TESTING STATUS
+- Syntax/release consistency and previous archive-regression tests: run below when creating package.
+- Real iPad full-library export not yet tested. Requires user validation.
+
+NEXT STEP
+- Confirm 5.8.73 in About; after Library has completely loaded, verify an individual export of `rolls 2.pdf`, if feasible, and retry full Library. If a restart, save diagnostics before more tests to preserve phase and file-size measurements. Do not delete/reinstall Workbench or Library data.
+
+--- PREVIOUS HANDOFF BELOW ---
 PDF WORKBENCH — CURRENT CONTINUATION UPDATE — 2026-11-25 — BASELINE 5.8.72-exp
 
 THIS SECTION IS AUTHORITATIVE OVER OLDER STATUS/TODO TEXT BELOW.

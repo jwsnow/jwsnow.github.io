@@ -1,3 +1,21 @@
+# PDF Workbench 5.8.73-exp
+
+## Milestone 5.8.73 — startup export guard and deeper interrupted-export diagnostics (experimental)
+
+After the 5.8.72 PDF-source fix, a November 25 iPad attempt ended immediately while the Library was still restoring, and a second attempt restarted during document 211 of 281 (`rolls 2.pdf`). A successfully prepared editable backup indicates the stored Library is largely readable, but does not validate PDF reconstruction for every document.
+
+Changes in this release:
+
+- **Prevent exporting during startup restoration.** If the Library is still loading, the PDF archive button explains that the user should wait until restoration finishes rather than starting a concurrent Library scan. This addresses the premature start seen in the first diagnostic.
+- **Preserve active PDF export across service-worker controller changes.** An update cannot intentionally reload Workbench in the middle of preparing a large PDF ZIP. Both update events and intentional reloads are recorded in diagnostics.
+- **Identify which PDF export phase was interrupted.** The durable checkpoint now distinguishes source-reading, PDF-building, and ZIP-writing, and includes page count, source count, source-byte count, and current archive size. No documents or annotation content is placed in the checkpoint.
+
+**Important:** The second failure's cause was not proven. The PDF archive already streams completed entries into an OPFS worker, so this version does not claim to eliminate PDF-building memory pressure or an OS-level termination. The new checkpoint can narrow that down on the next test.
+
+Suggested test: with the editable backup verified outside Workbench, wait for the Library to finish restoring, then attempt `rolls 2.pdf` as an individual PDF (if feasible) before a full-library export. Capture another local diagnostic if the large export interrupts again.
+
+---
+
 # PDF Workbench 5.8.72-exp
 
 ## Milestone 5.8.72 — archive-only source loading and interrupted-export checkpoints (experimental)
