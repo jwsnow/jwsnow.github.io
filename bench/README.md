@@ -1,3 +1,28 @@
+# PDF Workbench 5.8.72-exp
+
+## Milestone 5.8.72 — archive-only source loading and interrupted-export checkpoints (experimental)
+
+- **Fix:** iPad whole-Library PDF export no longer calls `ensureLibrarySourceLoaded()` to get the original PDFs for each archive entry. That route used the viewer's two-slot PDF.js worker pool, which could evict the first PDF while trying to load the second PDF in a combined/mixed-source document. The November 25 export failed with `Source data is missing for PDF pages from ...` immediately after a `viewer-preload-capacity` eviction.
+- Whole-Library archives, folder archives, and folder/trash export-before-delete archives now use a per-document `loadArchiveExportSources()` map, reading original PDF/image bytes from IndexedDB **without opening or evicting PDF.js viewer sources**. The same `buildPdfBytes()` PDF generator runs with an explicit source lookup; inserted image annotations are resolved from that lookup as well. Image object URLs, source references, and pdf-lib source caches are released after each document. All archive formats, OPFS staging slots, and Library records remain unchanged.
+- Untouched imported PDFs can still export byte-for-byte as originals; because archive-only sources have no PDF.js page count, pdf-lib checks that the document contains every original page before using passthrough. This check may add PDF parsing cost versus the earlier in-memory PDF.js count, but it uses no viewer worker.
+- Added a small persistent `pdfwb-pdf-archive-attempt-v1` checkpoint: archive type, current phase, document index/name, count completed, archive size at major boundaries, and error if caught. It is included in diagnostic health breadcrumbs. After an abrupt iPad/WebKit termination, the next runtime's diagnostics can identify the last started document. It does not collect document contents or annotations.
+- No change to PDF.js viewing, annotation editing, ZIP writer, prepared download recovery, Library schema, or iPad toolbar position. Version bumped to force an updated service-worker shell.
+
+### Tests and limits
+
+- `node release-check.mjs` verifies source syntax and cache/version consistency.
+- `node tests/archive-export-regression.cjs` performs synthetic regression checks for multi-PDF export, untouched single-PDF passthrough, inserted image annotations, missing source error, and zero calls to PDF.js source loading. Uses a mocked PDF document implementation, not a real browser or full PDF format validation.
+- **Still requires on-device validation.** The source-eviction error is addressed, but a separate November 25 iPad runtime restart had no captured JavaScript exception and may recur for other reasons, including WebKit memory pressure.
+
+### Suggested iPad validation
+
+1. Keep an independently verified editable Library backup; install/update normally **without deleting the PWA or its storage** and verify About shows **5.8.72**.
+2. Export a small folder containing a PDF assembled from two distinct original PDFs, and ideally one with an inserted image; verify page order, annotations, and PDF legibility outside Workbench.
+3. Export the whole Library. When the *prepared* archive becomes available, use **Download prepared PDF archive** and verify its ZIP content outside Workbench before discarding it.
+4. If it fails or restarts, save Diagnostics. Look for `pdfArchiveAttempt` in current/prior runtime health breadcrumbs and the existing `library-pdf-archive-*` diagnostic events. Do not clear app data.
+
+---
+
 # PDF Workbench 5.8.71-exp
 
 ## Milestone 5.8.71 — iPad folder ZIP memory and restart diagnostics (experimental)

@@ -1,12 +1,12 @@
-const CACHE_NAME = 'pdf-workbench-m5.8.71-v1';
+const CACHE_NAME = 'pdf-workbench-m5.8.72-v1';
 const APP_SHELL = [
   './',
   './index.html',
-  './styles.css?v=5.8.71',
-  './app.js?v=5.8.71',
-  './editable-backup-worker.js?v=5.8.71',
-  './pdf-archive-worker.js?v=5.8.71',
-  './google-ink-modeler.js?v=5.8.71',
+  './styles.css?v=5.8.72',
+  './app.js?v=5.8.72',
+  './editable-backup-worker.js?v=5.8.72',
+  './pdf-archive-worker.js?v=5.8.72',
+  './google-ink-modeler.js?v=5.8.72',
   './THIRD_PARTY_NOTICES.txt',
   './THIRD_PARTY_LICENSES.txt',
   './APACHE-2.0-Google-Ink-Stroke-Modeler.txt',

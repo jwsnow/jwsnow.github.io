@@ -1,6 +1,6 @@
-import { GOOGLE_INK_RENDERER, GoogleInkStrokeModeler, modelGoogleInkStroke } from './google-ink-modeler.js?v=5.8.71';
+import { GOOGLE_INK_RENDERER, GoogleInkStrokeModeler, modelGoogleInkStroke } from './google-ink-modeler.js?v=5.8.72';
 
-const APP_VERSION = '5.8.71';
+const APP_VERSION = '5.8.72';
 
 const PDFJS_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.2.108/build/pdf.mjs';
 const PDFJS_WORKER_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.2.108/build/pdf.worker.mjs';
@@ -2417,6 +2417,68 @@ async function ensureRecordSourcesLoaded(record) {
   return ids;
 }
 
+// Archive generation only needs original bytes. It must NOT hydrate PDF.js
+// sources: an export document can reference several PDFs while the iPad viewer
+// has only two managed worker slots, and loading one can evict another before
+// buildPdfBytes() reaches it. Read from IndexedDB into a short-lived, private
+// per-document source map instead. Never register these objects in state.sources.
+async function loadArchiveExportSources(pages) {
+  const sources = new Map();
+  try {
+    for (const id of pagesReferencedSourceIds(pages || [])) {
+      const record = await libraryGet('sources', id);
+      if (!record) throw new Error(`Stored export source ${id} is missing from the local Library.`);
+      const bytes = await sourceRecordPayload(record);
+      if (!bytes) throw new Error(`Stored export source ${id} has no readable binary data.`);
+      if (record.type === 'pdf') {
+        sources.set(id, {id, type:'pdf', name:record.name, bytes});
+      } else if (record.type === 'image') {
+        const mimeType = record.mimeType || 'application/octet-stream';
+        const blob = new Blob([bytes], {type:mimeType});
+        const url = URL.createObjectURL(blob);
+        sources.set(id, {id, type:'image', name:record.name, file:blob, blob, url, image:null, archiveObjectUrl:url});
+      } else {
+        throw new Error(`Unsupported stored export source type for ${id}.`);
+      }
+    }
+    return sources;
+  } catch (err) {
+    releaseArchiveExportSources(sources);
+    throw err;
+  }
+}
+function releaseArchiveExportSources(sources) {
+  if (!sources) return;
+  for (const source of sources.values()) {
+    if (source.archiveObjectUrl) URL.revokeObjectURL(source.archiveObjectUrl);
+    source.image = null;
+    source.imagePromise = null;
+  }
+  sources.clear();
+}
+
+// Survives a WebKit process exit: the final document/phase of a large archive
+// is available in the next runtime's health diagnostics without the ZIP being
+// retained in JS memory or saving document/annotation contents.
+const PDF_ARCHIVE_ATTEMPT_CHECKPOINT_KEY = 'pdfwb-pdf-archive-attempt-v1';
+function readPdfArchiveAttemptCheckpoint() {
+  try { return JSON.parse(localStorage.getItem(PDF_ARCHIVE_ATTEMPT_CHECKPOINT_KEY) || 'null'); }
+  catch { return null; }
+}
+function writePdfArchiveAttemptCheckpoint(kind, phase, details={}) {
+  try {
+    const prior = readPdfArchiveAttemptCheckpoint();
+    const checkpoint = {
+      ...(phase !== 'start' && prior?.kind === kind ? prior : {}),
+      kind, phase,
+      attemptStartedAt: phase === 'start' ? Date.now() : (prior?.kind === kind ? prior.attemptStartedAt : Date.now()),
+      updatedAt:Date.now(),
+      ...details,
+    };
+    localStorage.setItem(PDF_ARCHIVE_ATTEMPT_CHECKPOINT_KEY, JSON.stringify(checkpoint));
+  } catch { /* Diagnostics must never block an archive. */ }
+}
+
 // The iPad's old whole-Library PDF export kept EVERY finished PDF in JSZip,
 // even after releasing the source PDF.js objects. Staging one finished PDF at
 // a time in an OPFS worker bounds accumulation across a large class Library.
@@ -2559,7 +2621,9 @@ async function exportWholeLibraryAsPdfsStaged() {
   wholeLibraryPdfArchiveInProgress=true;
   if(els.libraryPdfArchiveBtn)els.libraryPdfArchiveBtn.disabled=true;
   let worker=null,root=null,slot=null;
+  let completed=0,total=0,bytesWritten=0;
   try{
+    writePdfArchiveAttemptCheckpoint('whole-library','start',{completed:0,total:0});
     addInkDiagnostic('library-pdf-archive-stage-start',null,{phase:'saving'});
     writeDiagnosticHealthBreadcrumb('library-pdf-archive-start');
     if(els.libraryBackupProgress)els.libraryBackupProgress.textContent='Saving current Library state…';
@@ -2604,13 +2668,14 @@ async function exportWholeLibraryAsPdfsStaged() {
     await request({type:'init',slot});
     const folderPaths=buildPortableFolderPaths(folders);
     for(const path of folderPaths.values())await request({type:'add',path:`${path}/`,bytes:new Uint8Array(0)});
-    const total=records.length+templates.length;
+    total=records.length+templates.length;
     const used=new Set();
-    let completed=0,bytesWritten=0;
-    async function exportEntry(name,pages,sourceIds,reason) {
+    writePdfArchiveAttemptCheckpoint('whole-library','preparing',{completed,total});
+    async function exportEntry(name,pages) {
+      const sourceLookup=await loadArchiveExportSources(pages);
       const sourcePdfCache=new Map();
       try {
-        const result=await buildPdfBytes(pages||[],{sourcePdfCache});
+        const result=await buildPdfBytes(pages||[],{sourcePdfCache,sourceLookup});
         const bytes=result instanceof Uint8Array ? result : new Uint8Array(result);
         const transfer=bytes.byteOffset===0&&bytes.byteLength===bytes.buffer.byteLength
           ?bytes:bytes.slice();
@@ -2618,17 +2683,21 @@ async function exportWholeLibraryAsPdfsStaged() {
         bytesWritten=reply.bytes;
       } finally {
         sourcePdfCache.clear();
-        await releaseFileOperationPdfSources(sourceIds,reason);
+        releaseArchiveExportSources(sourceLookup);
       }
     }
     for(const record of records){
-      completed++;
-      if(els.libraryBackupProgress)els.libraryBackupProgress.textContent=`Exporting ${record.name} (${completed} of ${total})…`;
+      const index=completed+1;
+      if(els.libraryBackupProgress)els.libraryBackupProgress.textContent=`Exporting ${record.name} (${index} of ${total})…`;
+      writePdfArchiveAttemptCheckpoint('whole-library','document-start',{
+        completed,total,index,documentId:record.id,documentName:record.name,
+      });
       const folderPath=record.folderId?(folderPaths.get(record.folderId)||''):'';
       const name=ensurePdfFilename(zipSafeSegment(record.name,'Document.pdf'));
       const path=uniqueArchivePdfPath(folderPath?`${folderPath}/${name}`:name,used);
-      const sourceIds=await ensureRecordSourcesLoaded(record);
-      await exportEntry(path,record.pages,sourceIds,'library-pdf-archive-document-complete');
+      await exportEntry(path,record.pages);
+      completed=index;
+      writePdfArchiveAttemptCheckpoint('whole-library','document-complete',{completed,total,index});
       if(completed%5===0 || completed>=total-5){
         addInkDiagnostic('library-pdf-archive-stage-progress',null,{completed,total,bytes:bytesWritten});
         writeDiagnosticHealthBreadcrumb('library-pdf-archive-progress');
@@ -2636,11 +2705,15 @@ async function exportWholeLibraryAsPdfsStaged() {
       await new Promise(resolve=>setTimeout(resolve,0));
     }
     for(const template of templates){
-      completed++;
-      if(els.libraryBackupProgress)els.libraryBackupProgress.textContent=`Exporting template ${template.name} (${completed} of ${total})…`;
+      const index=completed+1;
+      if(els.libraryBackupProgress)els.libraryBackupProgress.textContent=`Exporting template ${template.name} (${index} of ${total})…`;
+      writePdfArchiveAttemptCheckpoint('whole-library','template-start',{
+        completed,total,index,documentId:template.id,documentName:template.name,
+      });
       const name=uniqueArchivePdfPath(`_Templates/${ensurePdfFilename(zipSafeSegment(template.name,'Template'))}`,used);
-      const sourceIds=await ensureRecordSourcesLoaded({pages:template.page?[template.page]:[]});
-      await exportEntry(name,template.page?[template.page]:[],sourceIds,'library-pdf-archive-template-complete');
+      await exportEntry(name,template.page?[template.page]:[]);
+      completed=index;
+      writePdfArchiveAttemptCheckpoint('whole-library','template-complete',{completed,total,index});
       addInkDiagnostic('library-pdf-archive-stage-progress',null,{completed,total,bytes:bytesWritten});
       writeDiagnosticHealthBreadcrumb('library-pdf-archive-progress');
     }
@@ -2654,18 +2727,21 @@ async function exportWholeLibraryAsPdfsStaged() {
     ].join('\n');
     await request({type:'add',path:'PDF_Workbench_Library_Export.txt',bytes:new TextEncoder().encode(readme)});
     if(els.libraryBackupProgress)els.libraryBackupProgress.textContent='Finalizing Library PDF archive…';
+    writePdfArchiveAttemptCheckpoint('whole-library','finalizing',{completed,total,bytes:bytesWritten});
     addInkDiagnostic('library-pdf-archive-stage-finalize',null,{completed,total,bytes:bytesWritten});
     writeDiagnosticHealthBreadcrumb('library-pdf-archive-finalize');
     const result=await request({type:'finish'});
     const meta={slot,filename:`PDF-Workbench-Library-PDFs-${portableTimestamp()}.zip`,size:result.bytes,createdAt:Date.now()};
     rememberPreparedPdfArchive(meta);
+    writePdfArchiveAttemptCheckpoint('whole-library','ready',{completed,total,bytes:result.bytes});
     addInkDiagnostic('library-pdf-archive-stage-ready',null,{completed,total,bytes:result.bytes});
     if(els.libraryBackupProgress)els.libraryBackupProgress.textContent=`PDF archive prepared (${(result.bytes/1048576).toFixed(1)} MB; ${records.length} documents${templates.length?`, ${templates.length} templates`:''}). Tap Download prepared PDF archive.`;
     setStatus('Library PDF archive prepared — download required');
     if(previous&&previous.slot!==slot)root.removeEntry(previous.slot).catch(()=>{});
     slot=null;
   }catch(err){
-    addInkDiagnostic('library-pdf-archive-stage-error',null,{message:String(err?.message||err)});
+    writePdfArchiveAttemptCheckpoint('whole-library','error',{completed,total,message:String(err?.message||err)});
+    addInkDiagnostic('library-pdf-archive-stage-error',null,{completed,total,message:String(err?.message||err)});
     writeDiagnosticHealthBreadcrumb('library-pdf-archive-error');
     if(els.libraryBackupProgress)els.libraryBackupProgress.textContent=`Library PDF export failed: ${err?.message||err}`;
     setStatus(`Library PDF export failed: ${err?.message||err}`);
@@ -2705,16 +2781,16 @@ async function exportWholeLibraryAsPdfs() {
     for (const record of records) {
       completed++;
       if (els.libraryBackupProgress) els.libraryBackupProgress.textContent = `Exporting ${record.name} (${completed} of ${Math.max(1,total)})…`;
-      const sourceIds = await ensureRecordSourcesLoaded(record);
+      const sourceLookup = await loadArchiveExportSources(record.pages || []);
       const sourcePdfCache = new Map();
       try {
-        const bytes = await buildPdfBytes(record.pages || [], { sourcePdfCache });
+        const bytes = await buildPdfBytes(record.pages || [], { sourcePdfCache, sourceLookup });
         const folderPath = record.folderId ? (folderPaths.get(record.folderId) || '') : '';
         const filename = ensurePdfFilename(zipSafeSegment(record.name, 'Document.pdf'));
         zip.file(folderPath ? `${folderPath}/${filename}` : filename, bytes);
       } finally {
         sourcePdfCache.clear();
-        await releaseFileOperationPdfSources(sourceIds, 'library-pdf-archive-document-complete');
+        releaseArchiveExportSources(sourceLookup);
       }
     }
     if (templates.length) {
@@ -2724,10 +2800,10 @@ async function exportWholeLibraryAsPdfs() {
         completed++;
         if (els.libraryBackupProgress) els.libraryBackupProgress.textContent = `Exporting template ${template.name} (${completed} of ${total})…`;
         const record = { pages: template.page ? [template.page] : [] };
-        const sourceIds = await ensureRecordSourcesLoaded(record);
+        const sourceLookup = await loadArchiveExportSources(record.pages);
         const sourcePdfCache = new Map();
         try {
-          const bytes = await buildPdfBytes(record.pages, { sourcePdfCache });
+          const bytes = await buildPdfBytes(record.pages, { sourcePdfCache, sourceLookup });
           let base = zipSafeSegment(template.name, 'Template');
           let filename = ensurePdfFilename(base);
           let n = 2;
@@ -2736,7 +2812,7 @@ async function exportWholeLibraryAsPdfs() {
           zip.file(`_Templates/${filename}`, bytes);
         } finally {
           sourcePdfCache.clear();
-          await releaseFileOperationPdfSources(sourceIds, 'library-pdf-archive-template-complete');
+          releaseArchiveExportSources(sourceLookup);
         }
       }
     }
@@ -8920,7 +8996,7 @@ function drawGraphObjectsPdf(pdfPage,page,inheritedRotation,pdfLib) {
   }
 }
 
-async function drawPageAnnotationsPdf(outputPdf, pdfPage, page, inheritedRotation, pdfLib, embeddedImages=new Map(), imageCompression=null) {
+async function drawPageAnnotationsPdf(outputPdf, pdfPage, page, inheritedRotation, pdfLib, embeddedImages=new Map(), imageCompression=null, sourceLookup=null) {
   if (!hasPageAnnotations(page)) return;
   const { rgb, degrees, pushGraphicsState, popGraphicsState, setLineJoin, LineJoinStyle, LineCapStyle } = pdfLib;
 
@@ -8928,8 +9004,8 @@ async function drawPageAnnotationsPdf(outputPdf, pdfPage, page, inheritedRotatio
   // that same compositing order in the exported PDF.
   for (const annotation of page.annotations || []) {
     if (!isImageAnnotation(annotation)) continue;
-    let source=state.sources.get(annotation.sourceId);
-    if (!source) source=await ensureLibrarySourceLoaded(annotation.sourceId);
+    let source=sourceLookup ? sourceLookup.get(annotation.sourceId) : state.sources.get(annotation.sourceId);
+    if (!source && !sourceLookup) source=await ensureLibrarySourceLoaded(annotation.sourceId);
     if (!source) throw new Error(`Inserted image source ${annotation.sourceId} is missing.`);
     const placement=imageAnnotationRawPdfPlacement(page,annotation,pdfPage,inheritedRotation);
     if (!placement) continue;
@@ -12520,6 +12596,7 @@ async function exportPdfRecordsToZipStaged(records,folders,filename,rootFolderId
     root=await getEditableBackupOPFSRoot();
     slot=FOLDER_PDF_ARCHIVE_OPFS_SLOTS.find(s=>s!==prior?.meta.slot)||FOLDER_PDF_ARCHIVE_OPFS_SLOTS[0];
     const {paths,folderEntries}=folderPdfArchivePaths(folders,rootFolderId,options.createFolderEntries!==false);
+    writePdfArchiveAttemptCheckpoint('folder','start',{completed:0,total});
     addInkDiagnostic('library-folder-pdf-archive-start',null,{documents:total,folders:folderEntries.length,staged:true});
     writeDiagnosticHealthBreadcrumb('library-folder-pdf-archive-start');
     worker=new Worker(`./pdf-archive-worker.js?v=${APP_VERSION}`);
@@ -12552,12 +12629,15 @@ async function exportPdfRecordsToZipStaged(records,folders,filename,rootFolderId
     for(const record of records) {
       const index=completed+1;
       if(els.libraryBackupProgress)els.libraryBackupProgress.textContent=`Exporting ${record.name} (${index} of ${total})…`;
+      writePdfArchiveAttemptCheckpoint('folder','document-start',{
+        completed,total,index,documentId:record.id,documentName:record.name,
+      });
       addInkDiagnostic('library-folder-pdf-archive-document-start',null,{index,total});
       writeDiagnosticHealthBreadcrumb('library-folder-pdf-archive-document-start');
-      const sourceIds=await ensureRecordSourcesLoaded(record);
+      const sourceLookup=await loadArchiveExportSources(record.pages||[]);
       const sourcePdfCache=new Map();
       try {
-        const result=await buildPdfBytes(record.pages||[],{sourcePdfCache});
+        const result=await buildPdfBytes(record.pages||[],{sourcePdfCache,sourceLookup});
         const bytes=result instanceof Uint8Array?result:new Uint8Array(result);
         const pdfBytes=bytes.byteLength;
         const folderPath=record.folderId?(paths.get(record.folderId)||''):'';
@@ -12566,14 +12646,16 @@ async function exportPdfRecordsToZipStaged(records,folders,filename,rootFolderId
         const transfer=bytes.byteOffset===0&&bytes.byteLength===bytes.buffer.byteLength?bytes:bytes.slice();
         const reply=await request({type:'add',path,bytes:transfer},[transfer.buffer]);
         completed=index;bytesWritten=reply.bytes;
+        writePdfArchiveAttemptCheckpoint('folder','document-complete',{completed,total,index,bytes:bytesWritten});
         addInkDiagnostic('library-folder-pdf-archive-document-complete',null,{completed,total,pdfBytes,archiveBytes:bytesWritten});
         writeDiagnosticHealthBreadcrumb('library-folder-pdf-archive-document-complete');
       } finally {
         sourcePdfCache.clear();
-        await releaseFileOperationPdfSources(sourceIds,'folder-pdf-export-document-complete');
+        releaseArchiveExportSources(sourceLookup);
       }
       await new Promise(resolve=>setTimeout(resolve,0));
     }
+    writePdfArchiveAttemptCheckpoint('folder','finalizing',{completed,total,bytes:bytesWritten});
     addInkDiagnostic('library-folder-pdf-archive-finalize',null,{completed,total,bytes:bytesWritten});
     writeDiagnosticHealthBreadcrumb('library-folder-pdf-archive-finalize');
     const finished=await request({type:'finish'});
@@ -12583,6 +12665,7 @@ async function exportPdfRecordsToZipStaged(records,folders,filename,rootFolderId
     if(file.size!==finished.bytes||!(await pdfArchiveHasCompleteFooter(file)))throw new Error('Staged ZIP failed final size/footer validation.');
     const meta={slot,filename,size:finished.bytes,createdAt:Date.now()};
     rememberPreparedFolderPdfArchive(meta);
+    writePdfArchiveAttemptCheckpoint('folder','ready',{completed,total,bytes:finished.bytes});
     addInkDiagnostic('library-folder-pdf-archive-ready',null,{completed,total,bytes:finished.bytes,elapsedMs:Math.round(performance.now()-started)});
     writeDiagnosticHealthBreadcrumb('library-folder-pdf-archive-ready');
     // The prior archive survives until the new one is complete; never touch
@@ -12596,6 +12679,7 @@ async function exportPdfRecordsToZipStaged(records,folders,filename,rootFolderId
     if(els.libraryBackupProgress)els.libraryBackupProgress.textContent=`Folder ZIP prepared (${completed} PDFs, ${(file.size/1048576).toFixed(1)} MB); download requested. Use Download last folder PDF ZIP to retry if needed.`;
     return completed;
   } catch(err) {
+    writePdfArchiveAttemptCheckpoint('folder','error',{completed,total,bytes:bytesWritten,message:String(err?.message||err)});
     addInkDiagnostic('library-folder-pdf-archive-error',null,{completed,total,bytes:bytesWritten,message:String(err?.message||err)});
     writeDiagnosticHealthBreadcrumb('library-folder-pdf-archive-error');
     if(slot&&root)root.removeEntry(slot).catch(()=>{});
@@ -12617,15 +12701,15 @@ async function exportPdfRecordsToZip(records, folders, filename, rootFolderId=nu
   for(const record of records) {
     n++;
     if(els.libraryBackupProgress)els.libraryBackupProgress.textContent=`Exporting ${record.name} (${n} of ${records.length})…`;
-    const sourceIds=await ensureRecordSourcesLoaded(record);
+    const sourceLookup=await loadArchiveExportSources(record.pages||[]);
     const sourcePdfCache=new Map();
     try {
-      const bytes=await buildPdfBytes(record.pages||[],{sourcePdfCache});
+      const bytes=await buildPdfBytes(record.pages||[],{sourcePdfCache,sourceLookup});
       const path=record.folderId?(paths.get(record.folderId)||''):'';
       zip.file(path?`${path}/${ensurePdfFilename(zipSafeSegment(record.name,'Document.pdf'))}`:ensurePdfFilename(zipSafeSegment(record.name,'Document.pdf')),bytes);
     } finally {
       sourcePdfCache.clear();
-      await releaseFileOperationPdfSources(sourceIds,'folder-pdf-export-document-complete');
+      releaseArchiveExportSources(sourceLookup);
     }
   }
   const blob=await zip.generateAsync({type:'blob',compression:'STORE',mimeType:'application/zip'});
@@ -13887,6 +13971,7 @@ function diagnosticHealthBreadcrumbSnapshot(reason='timer') {
       right:state.splitPanes.right?.generation || 0,
     },
     recentEvents,
+    pdfArchiveAttempt: readPdfArchiveAttemptCheckpoint(),
     editableBackupStageProgress,
     recentRenderEvents,
   };
@@ -14825,11 +14910,11 @@ async function clearSavedDiagnostics() {
   setStatus('Cleared locally saved diagnostics');
 }
 
-function unchangedSingleSourcePdfBytes(pageList) {
+function unchangedSingleSourcePdfBytes(pageList, sourceLookup=state.sources) {
   if (!Array.isArray(pageList) || !pageList.length) return null;
   const first = pageList[0];
   if (first?.kind !== 'pdf' || !first.sourceId) return null;
-  const source = state.sources.get(first.sourceId);
+  const source = sourceLookup.get(first.sourceId);
   if (!source || source.type !== 'pdf' || !(source.bytes instanceof Uint8Array)) return null;
   const sourcePageCount = Number(source.pdf?.numPages || 0);
   if (!sourcePageCount || pageList.length !== sourcePageCount) return null;
@@ -14839,6 +14924,26 @@ function unchangedSingleSourcePdfBytes(pageList) {
     if ((page.rotation || 0) !== 0 || hasPageCanvasOverride(page) || hasPageEdgeAdjustments(page) || hasPageAnnotations(page) || pageHasGraphPaperBackground(page)) return null;
   }
   return source.bytes.slice();
+}
+
+// For archive-only byte sources there is no PDF.js numPages value. Verify the
+// complete untouched page sequence with pdf-lib before preserving the original
+// PDF verbatim; do not assume a partial sequence represents all source pages.
+async function unchangedArchiveSourcePdfBytes(pageList, sourceLookup) {
+  if (!Array.isArray(pageList) || !pageList.length) return null;
+  const first=pageList[0];
+  if (first?.kind !== 'pdf' || !first.sourceId) return null;
+  const source=sourceLookup.get(first.sourceId);
+  if (source?.type !== 'pdf' || !(source.bytes instanceof Uint8Array)) return null;
+  for (let i=0;i<pageList.length;i++) {
+    const page=pageList[i];
+    if (page?.kind !== 'pdf' || page.sourceId !== first.sourceId || Number(page.sourcePage) !== i+1 ||
+        (page.rotation || 0) !== 0 || hasPageCanvasOverride(page) || hasPageEdgeAdjustments(page) ||
+        hasPageAnnotations(page) || pageHasGraphPaperBackground(page)) return null;
+  }
+  const {PDFDocument}=await loadPdfExportEngine();
+  const pdf=await PDFDocument.load(source.bytes, {updateMetadata:false});
+  return pdf.getPageCount() === pageList.length ? source.bytes : null;
 }
 
 function stripNonUriPdfLinkAnnotations(pdfPage, pdfLib) {
@@ -14887,8 +14992,10 @@ async function buildPdfBytes(pageList, options={}) {
   // The most efficient and faithful export of an untouched imported PDF is the
   // original byte stream. View state, Library placement, and open/close state do
   // not require rewriting the PDF at all.
+  const sourceLookup = options.sourceLookup || state.sources;
   if (!options.forceRewrite) {
-    const passthrough = unchangedSingleSourcePdfBytes(pageList);
+    const passthrough = unchangedSingleSourcePdfBytes(pageList, sourceLookup) ||
+      (options.sourceLookup ? await unchangedArchiveSourcePdfBytes(pageList, sourceLookup) : null);
     if (passthrough) {
       options.onProgress?.(pageList.length, pageList.length);
       return passthrough;
@@ -14915,7 +15022,7 @@ async function buildPdfBytes(pageList, options={}) {
   }
   const copiedPdfPages = new Map();
   for (const [sourceId, entries] of pdfEntriesBySource) {
-    const source = state.sources.get(sourceId);
+    const source = sourceLookup.get(sourceId);
     if (!source) throw new Error(`Source data is missing for PDF pages from ${sourceId}.`);
     let srcPdf = sourcePdfCache.get(sourceId);
     if (!srcPdf) {
@@ -14933,7 +15040,7 @@ async function buildPdfBytes(pageList, options={}) {
 
   for (let i = 0; i < total; i++) {
     const page = pageList[i];
-    const source = page.kind === 'generated' ? null : state.sources.get(page.sourceId);
+    const source = page.kind === 'generated' ? null : sourceLookup.get(page.sourceId);
     if (page.kind !== 'generated' && !source) throw new Error(`Source data is missing for output page ${i + 1}.`);
     options.onProgress?.(i + 1, total);
 
@@ -14958,7 +15065,7 @@ async function buildPdfBytes(pageList, options={}) {
         const graphBackground = pageGraphPaperSettings(page);
         if (graphBackground) drawGraphPaperPdfInRect(outPage, base.width, base.height, 0, 0, base.width, base.height, rgb, graphBackground);
       }
-      await drawPageAnnotationsPdf(output, outPage, page, 0, pdfLib, embeddedImages, options.imageCompression || null);
+      await drawPageAnnotationsPdf(output, outPage, page, 0, pdfLib, embeddedImages, options.imageCompression || null, options.sourceLookup || null);
       if (page.rotation) outPage.setRotation(degrees((page.rotation + 360) % 360));
     } else if (source.type === 'pdf') {
       const copied = copiedPdfPages.get(i);
@@ -15000,7 +15107,7 @@ async function buildPdfBytes(pageList, options={}) {
       }
       const graphBackground = pageGraphPaperSettings(page);
       if (graphBackground) prependGraphPaperPdfBackground(copied, pdfLib, graphBackground);
-      await drawPageAnnotationsPdf(output, copied, page, inheritedRotation, pdfLib, embeddedImages, options.imageCompression || null);
+      await drawPageAnnotationsPdf(output, copied, page, inheritedRotation, pdfLib, embeddedImages, options.imageCompression || null, options.sourceLookup || null);
       copied.setRotation(degrees((inheritedRotation + (page.rotation || 0) + 360) % 360));
       output.addPage(copied);
     } else if (source.type === 'image') {
@@ -15035,7 +15142,7 @@ async function buildPdfBytes(pageList, options={}) {
       if (hasPageCanvasOverride(page)) {
         outPage.drawImage(embedded, { x: edge.left + (core.width - drawWidth) / 2, y: edge.bottom + (core.height - drawHeight) / 2, width: drawWidth, height: drawHeight });
       } else outPage.drawImage(embedded, { x: edge.left, y: edge.bottom, width: drawWidth, height: drawHeight });
-      await drawPageAnnotationsPdf(output, outPage, page, 0, pdfLib, embeddedImages, options.imageCompression || null);
+      await drawPageAnnotationsPdf(output, outPage, page, 0, pdfLib, embeddedImages, options.imageCompression || null, options.sourceLookup || null);
       if (page.rotation) outPage.setRotation(degrees((page.rotation + 360) % 360));
     } else {
       throw new Error(`Unsupported source type on output page ${i + 1}.`);

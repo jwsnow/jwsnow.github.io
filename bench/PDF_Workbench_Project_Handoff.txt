@@ -1,3 +1,35 @@
+PDF WORKBENCH — CURRENT CONTINUATION UPDATE — 2026-11-25 — BASELINE 5.8.72-exp
+
+THIS SECTION IS AUTHORITATIVE OVER OLDER STATUS/TODO TEXT BELOW.
+Continue from pdf-workbench-m5.8.72-exp.zip. Baseline source was the user-provided 5.8.71-exp code and handoff; the November 25 09:09/11:31/11:37 diagnostic ZIPs motivated this update.
+
+NOVEMBER 25 WHOLE-LIBRARY PDF EXPORT FAILURES
+- First attempt (approx. 09:08): during a 281-document PDF archive, Workbench reached ~85 entries. A multi-source document load triggered `viewer-preload-capacity` eviction of a PDF.js source previously loaded for the same archive entry; `buildPdfBytes()` then threw `Source data is missing for PDF pages from ...`. Source lifetime/worker-pool interaction is established by the diagnostic sequence.
+- Later attempt (~11:36): Workbench runtime restarted without an app-level exception. The evidence does NOT establish whether this was memory pressure, an iPadOS/WebKit lifecycle kill, a service-worker reload, or something else. Library restored successfully.
+
+MILESTONE 5.8.72: ISOLATE ARCHIVE PDF SOURCE READS FROM VIEWER WORKERS
+- New `loadArchiveExportSources(pages)` reads each original source record directly from IndexedDB and constructs short-lived PDF byte or image/blob objects in a per-document Map. It NEVER registers the source with `state.sources` or requests a PDF.js worker slot. The helper covers source images inserted as annotations, not just underlying PDF pages. The short-lived image URL is revoked when done.
+- `buildPdfBytes(pageList,{sourceLookup})` and `drawPageAnnotationsPdf(...,sourceLookup)` resolve all ordinary pages and inserted images through that archive-local map. Other PDF exports continue using state.sources, unchanged.
+- Updated both staged iPad archive exports (whole Library, folder/trash pre-delete) and non-iPad archive export branches. Removed archive-only `ensureRecordSourcesLoaded` hydration and `releaseFileOperationPdfSources` cleanup so that archive generation does not disturb viewer PDF objects.
+- Untouched full-source PDFs can still be saved as original bytes after pdf-lib verifies page count. Documents with reordered/removed/modified pages are rebuilt as before. A potential tradeoff: PDF parsing to validate untouched archives adds CPU versus already-resident PDF.js page-count access.
+- New durable localStorage `pdfwb-pdf-archive-attempt-v1` checkpoints archive kind, phase, current/completed entry, and last name. Included as `pdfArchiveAttempt` in health breadcrumbs; useful if process exits mid-document. There is no Library schema, stored document, or ZIP/backup format migration.
+- All prepared-archive slots, download controls, recovery logic and archive worker preserved. Service worker/version strings bumped to 5.8.72.
+
+VALIDATION PERFORMED HERE
+- Node syntax and `release-check.mjs` version consistency pass.
+- Synthetic regression test `tests/archive-export-regression.cjs` exercises two distinct PDF sources, original-bytes passthrough, inserted image annotation, missing source failure, and absence of PDF.js viewer source loading. It is not an end-to-end browser/iPad validation.
+
+VALIDATION ON IPAD
+1. Save/verify an editable backup off-device before large exports. Install update without removing app data, confirm About 5.8.72.
+2. Export a small folder containing mixed-source and image-annotated documents; check PDFs externally.
+3. Try full Library PDF archive; verify prepared archive availability and Download. Confirm PDFs outside Workbench.
+4. If another unexplained restart occurs, save Diagnostics immediately and inspect `pdfArchiveAttempt` in the new runtime's prior-runtime health breadcrumb. Avoid attributing process exits to memory without evidence.
+5. Monitor possible cost of pdf-lib page-count validation on large untouched PDFs; optimize only with measurements.
+
+================================================================================
+PREVIOUS 5.8.71 HANDOFF / PROJECT HISTORY FOLLOWS
+================================================================================
+
 PDF WORKBENCH — CURRENT CONTINUATION UPDATE — 2026-11-14 — BASELINE 5.8.71-exp
 
 THIS SECTION IS AUTHORITATIVE OVER ALL OLDER STATUS/TODO TEXT BELOW.
