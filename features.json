@@ -1,0 +1,793 @@
+[
+  {
+    "id": "file.new",
+    "title": "New project",
+    "menu": "File",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "file.openproject",
+    "title": "Open project backup",
+    "menu": "File",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "file.saveproject",
+    "title": "Save project backup",
+    "menu": "File",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "file.import",
+    "title": "Import data (CSV / Excel / paste)",
+    "menu": "File",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "file.save",
+    "title": "Export active data (CSV)",
+    "menu": "File",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "data.grid",
+    "title": "Data View",
+    "menu": "Data",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "data.variables",
+    "title": "Variable View",
+    "menu": "Data",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "data.library",
+    "title": "Dataset library",
+    "menu": "Data",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "data.generate",
+    "title": "Generate Data",
+    "menu": "Data",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "data.clear",
+    "title": "Clear all data",
+    "menu": "Data",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "explore.variable",
+    "title": "Variable Explorer",
+    "menu": "Explore",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "explore.relationship",
+    "title": "Relationship Explorer",
+    "menu": "Explore",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "explore.normality",
+    "title": "Assess Normality",
+    "menu": "Explore",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "explore.randomness",
+    "title": "Assess Randomness",
+    "menu": "Explore",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "explore.dataset",
+    "title": "Dataset Explorer",
+    "menu": "Explore",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "explore.quality",
+    "title": "Assess Data Quality",
+    "menu": "Explore",
+    "status": "implemented",
+    "prominence": "hidden"
+  },
+  {
+    "id": "graph.histogram",
+    "title": "Histogram",
+    "menu": "Graphs",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "graph.dotplot",
+    "title": "Dotplot",
+    "menu": "Graphs",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "graph.boxplot",
+    "title": "Boxplot",
+    "menu": "Graphs",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "graph.bar",
+    "title": "Bar chart",
+    "menu": "Graphs",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "graph.pie",
+    "title": "Pie chart",
+    "menu": "Graphs",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "graph.pareto",
+    "title": "Pareto chart",
+    "menu": "Graphs",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "graph.stem",
+    "title": "Stem-and-leaf plot",
+    "menu": "Graphs",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "graph.polygon",
+    "title": "Frequency polygon",
+    "menu": "Graphs",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "graph.ogive",
+    "title": "Ogive",
+    "menu": "Graphs",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "graph.scatter",
+    "title": "Scatterplot",
+    "menu": "Graphs",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "graph.qq",
+    "title": "Normal quantile (Q\u2013Q) plot",
+    "menu": "Graphs",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "graph.qqgeneral",
+    "title": "General Q-Q plot",
+    "menu": "Graphs",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "graph.residual",
+    "title": "Residual plot",
+    "menu": "Graphs",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "graph.paired",
+    "title": "Paired-observation plot",
+    "menu": "Graphs",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "graph.time",
+    "title": "Time-series plot",
+    "menu": "Graphs",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "prob.normal",
+    "title": "Normal distribution",
+    "menu": "Probability",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "prob.t",
+    "title": "Student t distribution",
+    "menu": "Probability",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "prob.chi",
+    "title": "Chi-square distribution",
+    "menu": "Probability",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "prob.f",
+    "title": "F distribution",
+    "menu": "Probability",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "prob.binomial",
+    "title": "Binomial distribution",
+    "menu": "Probability",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "prob.poisson",
+    "title": "Poisson distribution",
+    "menu": "Probability",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "prob.uniform",
+    "title": "Continuous uniform distribution",
+    "menu": "Probability",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "prob.exponential",
+    "title": "Exponential distribution",
+    "menu": "Probability",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "prob.discrete",
+    "title": "Custom discrete distribution",
+    "menu": "Probability",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "prob.drawn",
+    "title": "Custom population",
+    "menu": "Probability",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "prob.library",
+    "title": "Population Library",
+    "menu": "Probability",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "interval.proportion.one",
+    "title": "One proportion (normal)",
+    "menu": "Intervals",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "interval.proportion.two",
+    "title": "Two independent proportions (normal)",
+    "menu": "Intervals",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "interval.mean.one.t",
+    "title": "One mean (t)",
+    "menu": "Intervals",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "interval.mean.two.welch",
+    "title": "Two independent means (Welch)",
+    "menu": "Intervals",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "interval.mean.paired",
+    "title": "Matched pairs (t)",
+    "menu": "Intervals",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "interval.variance.one",
+    "title": "Variance and standard deviation (chi-square)",
+    "menu": "Intervals",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "interval.multiple",
+    "title": "Multiple statistics (bootstrap)",
+    "menu": "Intervals",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.proportion.one.z",
+    "title": "One-proportion z-test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.proportion.one.exact",
+    "title": "Exact binomial test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.proportion.one.simulation",
+    "title": "Binomial simulation test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.proportion.two.z",
+    "title": "Two-proportion z-test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.proportion.two.permutation",
+    "title": "Permutation test for two independent proportions",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.proportion.paired.mcnemar",
+    "title": "McNemar\u2019s test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.proportion.paired.exact",
+    "title": "Exact McNemar test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.proportion.paired.permutation",
+    "title": "Paired permutation test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.mean.one.t",
+    "title": "One mean (t)",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.mean.one.bootstrap",
+    "title": "Bootstrap test for one mean",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.mean.one.z",
+    "title": "One-sample z-test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.median.one.sign",
+    "title": "One-sample sign test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.median.one.signedrank",
+    "title": "One-sample Wilcoxon signed-rank test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.mean.two.welch",
+    "title": "Welch\u2019s t-test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.mean.two.permutation",
+    "title": "Permutation test for two independent means",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.mean.two.bootstrap",
+    "title": "Bootstrap test for two independent means",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.mean.two.pooled",
+    "title": "Pooled t-test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.median.two.ranksum",
+    "title": "Mann\u2013Whitney (Wilcoxon rank-sum) test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.mean.paired.t",
+    "title": "Paired t-test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.mean.paired.permutation",
+    "title": "Paired sign-flipping permutation test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.mean.paired.bootstrap",
+    "title": "Bootstrap test for a mean paired difference",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.median.paired.sign",
+    "title": "Matched-pairs sign test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.median.paired.signedrank",
+    "title": "Matched-pairs Wilcoxon signed-rank test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.gof.chi",
+    "title": "Chi-square goodness-of-fit",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.gof.exact",
+    "title": "Exact multinomial test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.gof.simulation",
+    "title": "Multinomial simulation test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.contingency.independence",
+    "title": "Chi-square test of independence",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.contingency.homogeneity",
+    "title": "Chi-square test of homogeneity",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.contingency.fisher",
+    "title": "Fisher\u2019s exact test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.contingency.permutation",
+    "title": "Contingency table permutation test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.contingency.independence.simulation",
+    "title": "Contingency table independence simulation test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.contingency.homogeneity.simulation",
+    "title": "Contingency table homogeneity simulation test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.correlation.pearson",
+    "title": "Linear correlation test (Pearson)",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.correlation.spearman",
+    "title": "Spearman rank correlation test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.correlation.kendall",
+    "title": "Kendall rank correlation test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.correlation.pearson.permutation",
+    "title": "Pearson correlation permutation test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.correlation.spearman.permutation",
+    "title": "Spearman correlation permutation test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.correlation.kendall.permutation",
+    "title": "Kendall correlation permutation test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.anova.one",
+    "title": "One-way ANOVA",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.anova.welch",
+    "title": "Welch one-way ANOVA",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "additional"
+  },
+  {
+    "id": "test.anova.kruskal",
+    "title": "Kruskal\u2013Wallis test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.anova.permutation",
+    "title": "Permutation ANOVA",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.anova.bootstrap",
+    "title": "Bootstrap ANOVA (classical F)",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.anova.bootstrap.welch",
+    "title": "Bootstrap ANOVA (Welch F)",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.variance.one",
+    "title": "One variance or standard deviation (chi-square)",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.variance.two",
+    "title": "Two variances (F-test)",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "simulate.sample",
+    "title": "Random samples",
+    "menu": "Simulate",
+    "status": "planned",
+    "prominence": "primary"
+  },
+  {
+    "id": "regression.multiple",
+    "title": "Multiple regression",
+    "menu": "More",
+    "status": "planned",
+    "prominence": "hidden"
+  },
+  {
+    "id": "results.history",
+    "title": "Saved Results",
+    "menu": "View",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "results.clear",
+    "title": "Clear Saved Results",
+    "menu": "View",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "help.about",
+    "title": "About Statistics Workbench",
+    "menu": "View",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.normality.shapiro",
+    "title": "Shapiro\u2013Wilk normality test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.normality.anderson",
+    "title": "Anderson\u2013Darling normality test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.normality.dagostino",
+    "title": "D\u2019Agostino\u2013Pearson normality test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.normality.qq",
+    "title": "Q-Q plot correlation test (simulation)",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.spread.bartlett",
+    "title": "Bartlett test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.spread.levene",
+    "title": "Levene test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.spread.brown",
+    "title": "Brown\u2013Forsythe test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.spread.fligner",
+    "title": "Fligner\u2013Killeen test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.randomness.binary",
+    "title": "Two-category runs test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.randomness.median",
+    "title": "Runs for numerical data",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.randomness.updown",
+    "title": "Up/down runs test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.randomness.turning",
+    "title": "Turning points test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
+    "id": "test.randomness.serial",
+    "title": "Lag-one serial correlation test",
+    "menu": "Tests",
+    "status": "implemented",
+    "prominence": "primary"
+  }
+]

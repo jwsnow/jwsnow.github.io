@@ -1,0 +1,4 @@
+About the data
+
+Synthetic teaching data, not real observations. Independent heads/tails with probability of heads 0.7.
+Generated with Python Random seed 52129, sequentially across the ten datasets. Each row is in generation order. Do not sort by Outcome. Try the two-category runs test. A random generating process can produce apparently nonrandom results by chance.

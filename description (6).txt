@@ -1,0 +1,17 @@
+About the data
+Imagine a small study in which people are divided into two groups and receive a score. These 12 participants are fictional; the numbers were made up for practicing with Statistics Workbench.
+
+What is in the table?
+Each row represents one participant.
+• Participant: a label that identifies a person. The leading zeros are part of the label, not a measurement.
+• Outcome: a Yes or No result. The study does not specify what the result means.
+• Group: whether the person belongs to group A or B.
+• Score: a numerical score. No particular scoring scale is specified.
+• Age: the participant's age in years.
+One score is intentionally left blank. A blank is not a score of zero.
+
+Questions to explore
+Do scores tend to be higher in one group? How do the numbers of Yes and No outcomes compare? Do older participants tend to have higher scores?
+
+Keep in mind
+These are invented data, not evidence about real people or the effects of a treatment.

@@ -1,0 +1,24 @@
+About the data
+How do crime rates and community characteristics differ across the United States? This dataset brings together historical information for the 50 states and Washington, DC.
+
+What is in the table?
+Each of the 51 rows represents an entire state or DC, not an individual person. Most figures are for 2009; urban is based on the 2010 Census.
+• state: the name of the state or DC.
+• violent: reported violent crimes per 100,000 residents, including murder, forcible rape, robbery and aggravated assault. For Illinois and Minnesota, forcible rapes are not included in these figures because of differences in reporting methods.
+• murder: murders per 100,000 residents.
+• hs_grad: percentage of the population with a high school education or higher.
+• poverty: percentage of people below the poverty line.
+• single: percentage of family households headed by a man with no wife present or a woman with no husband present, using the source's historical household categories. This is not the percentage of unmarried individuals.
+• white: percentage of residents reporting White as their only race in the 2009 American Community Survey.
+• urban: percentage of residents living in urbanized areas (areas of at least 50,000 people), based on the 2010 Census.
+A rate of 500 crimes per 100,000 residents makes comparisons between states of different sizes possible. It is not a count of all crimes in the state. There are no blank entries in this copy.
+
+Questions to explore
+How much do violent crime rates vary between states? Do states with higher poverty percentages tend to have higher or lower reported crime rates? Are murder rates and violent crime rates related?
+
+Keep in mind
+These are historical state-level figures. A pattern across states does not establish a pattern among individual people or show that one characteristic causes crime. State reporting differences also affect comparisons.
+
+Source and credit
+American Statistical Abstracts, 2009 data except where noted; 2009 American Community Survey (white and single), 2010 Census (urban). Redistributed via statsmodels bundled dataset (public domain according to its dataset documentation): https://www.statsmodels.org/stable/datasets/generated/statecrime.html
+The source notes that Illinois and Minnesota state rape reporting methods did not comply with national UCR guidelines, except for Rockford, Minneapolis and St. Paul; consult the source for the original reporting caveat.

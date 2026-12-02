@@ -1,0 +1,32 @@
+About the data
+Doctors sometimes collect cells from a breast lump using a thin needle. Researchers can study pictures of those cells to look for features that help distinguish cancerous from noncancerous lumps. This dataset contains 569 such samples.
+
+What is in the table?
+Each row describes a sample from a breast lump. Diagnosis is the recorded result: malignant means cancerous, and benign means noncancerous. The other columns describe the nuclei (the central structures inside cells) in pictures of the samples.
+
+Ten features are measured:
+• radius: average distance from the center of a nucleus to its edge.
+• texture: how much the light and dark shades in the image vary.
+• perimeter: distance around the edge of a nucleus.
+• area: size of the space inside that edge.
+• smoothness: how much the center-to-edge distance changes along nearby parts of the outline.
+• compactness: a measure of how tightly shaped the outline is, based on its perimeter and area.
+• concavity: how pronounced the inward dents in the outline are.
+• concave points: a measure of the number of inward-curving parts of the outline.
+• symmetry: how similar opposite parts of the shape are.
+• fractal dimension: a number describing how complex or irregular the outline is.
+
+Each feature appears in three kinds of columns:
+• mean: the average of the feature measurements for the sample.
+• error: the standard error, a numerical measure of uncertainty in the average; it does not mean that a mistake was made.
+• worst: the average of the three largest feature values for the sample, not the diagnosis or severity of the disease.
+The features use different numerical scales. The source description does not give a single physical unit for all image measurements. There are no blank values in this copy.
+
+Questions to explore
+Do cancerous and noncancerous samples tend to have different nucleus sizes? Are radius and area related? Which measurements seem most useful for distinguishing the two diagnoses?
+
+Keep in mind
+These samples came from breast lumps that were examined. They are not a random sample of the general population. The percentage of malignant samples is not the percentage of people who have breast cancer. The data are for learning, not for making a medical diagnosis.
+
+Source and credit
+Wolberg, W., Street, W., & Mangasarian, O. (1995). Breast Cancer Wisconsin (Diagnostic) [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5DW2B (CC BY 4.0: https://creativecommons.org/licenses/by/4.0/). Obtained from the scikit-learn bundled copy; original IDs omitted and diagnosis codes converted to names.
