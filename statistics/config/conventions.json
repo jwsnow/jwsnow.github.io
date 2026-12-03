@@ -1,0 +1,1 @@
+{"missing":"blank cells only; nonnumeric scale values excluded with counts","variance":"sample n−1","quartiles":"linear interpolation (type 7)","tTest":"one sample Student t; two-sided symmetric tails","probability":"continuous endpoints have zero mass","auc":"larger scores predict explicitly selected positive class; ties half"}

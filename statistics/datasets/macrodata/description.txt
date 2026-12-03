@@ -1,0 +1,40 @@
+About the data
+This dataset tracks the U.S. economy over about 50 years. It includes information about production, spending, prices, jobs, population and interest rates.
+
+What is in the table?
+Each row represents a quarter (three months). There are 203 quarters, from January–March 1959 through July–September 2009.
+• year: calendar year.
+• quarter: 1 = Jan–Mar, 2 = Apr–Jun, 3 = Jul–Sep, 4 = Oct–Dec.
+• realgdp: gross domestic product (GDP), the value of goods and services produced in the U.S., adjusted for changes in prices.
+• realcons: personal consumption spending, such as spending on food, clothing and services, adjusted for prices.
+• realinv: private investment in the domestic economy, such as equipment and buildings, adjusted for prices.
+• realgovt: federal government consumption and investment spending, adjusted for prices.
+• realdpi: disposable personal income, money available after taxes, adjusted for prices.
+These five amounts are reported in billions of chained 2005 U.S. dollars at seasonally adjusted annual rates. In other words, they use a common price basis, adjust for predictable seasonal patterns, and express the quarterly pace as a yearly rate.
+• cpi: Consumer Price Index at quarter-end, a number tracking consumer prices. The 1982–84 reference level is 100. A value of 150 means prices were about 50% higher than that reference level for the measured basket. The series is seasonally adjusted and covers urban consumers.
+• m1: money supply at quarter-end, a measure of money readily available for spending. It is not adjusted for inflation but is seasonally adjusted.
+• tbilrate: average interest rate on three-month U.S. Treasury bills during the quarter, in percent.
+• unemp: unemployment rate, the percentage of the labor force without jobs and looking for work, seasonally adjusted.
+• pop: total population at quarter-end, including U.S. armed forces overseas.
+• infl: inflation rate, a measure of the pace of price changes, expressed at an annual rate. The source calculates it from changes in the logarithm of CPI.
+• realint: interest rate after subtracting the inflation rate (tbilrate minus infl).
+The supplied documentation does not specify the numerical units for m1 or pop. There are no blank entries in the file.
+
+Questions to explore
+How did unemployment change over time? How did production and consumer spending change together? Do interest rates tend to be higher during periods of higher inflation?
+
+Keep in mind
+These observations are consecutive periods, not independent random draws. Two measures can rise together over time even if one does not cause the other. The data end in 2009, so they cannot describe the current economy. The first inflation and real-interest entries are recorded as zero in the supplied file; the file does not provide an earlier quarter for calculating the first price change.
+
+Source and credit
+Compiled by Skipper Seabold. All data are from the Federal Reserve Bank of St.
+Louis [1] except the unemployment rate which was taken from the National
+Bureau of Labor Statistics [2]. ::
+
+    [1] Data Source: FRED, Federal Reserve Economic Data, Federal Reserve Bank of
+        St. Louis; http://research.stlouisfed.org/fred2/; accessed December 15,
+        2009.
+
+    [2] Data Source: Bureau of Labor Statistics, U.S. Department of Labor;
+        http://www.bls.gov/data/; accessed December 15, 2009.
+Redistributed via statsmodels bundled dataset (public domain according to its dataset documentation): https://www.statsmodels.org/stable/datasets/generated/macrodata.html
