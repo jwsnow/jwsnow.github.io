@@ -1,0 +1,32 @@
+{
+  "csvHash": "da0c87aeb5e4d95f0ac37a911db09f236ebc120c78c72ff9b2a4015bc21a350d",
+  "id": "anes96",
+  "name": "1996 American National Election Study",
+  "category": "Survey · historical respondents",
+  "type": "observationTable",
+  "rows": 944,
+  "variableCount": 11,
+  "variables": {
+    "PID": {
+      "measurementLevel": "ordinal"
+    },
+    "educ": {
+      "measurementLevel": "ordinal"
+    },
+    "income": {
+      "measurementLevel": "ordinal"
+    },
+    "vote": {
+      "measurementLevel": "nominal"
+    },
+    "selfLR": {
+      "measurementLevel": "ordinal"
+    },
+    "ClinLR": {
+      "measurementLevel": "ordinal"
+    },
+    "DoleLR": {
+      "measurementLevel": "ordinal"
+    }
+  }
+}

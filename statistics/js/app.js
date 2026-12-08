@@ -8,12 +8,13 @@ dependencyMaps["interface/dom.js"] = {};
 factories["interface/dom.js"] = function (require, exports, module) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.button = void 0;
+exports.simulationUpdateMs = exports.simulationRates = exports.button = void 0;
 exports.el = el;
 exports.select = select;
 exports.table = table;
 exports.panel = panel;
 exports.download = download;
+exports.simulationSpeed = simulationSpeed;
 function el(tag, props = {}, ...children) { const x = document.createElement(tag); for (const [k, v] of Object.entries(props)) {
     if (k.startsWith('on'))
         x.addEventListener(k.slice(2), v);
@@ -40,6 +41,25 @@ function select(options, selected) { const s = el('select'); for (const o of opt
 function table(headers, rows) { const t = el('table', {}, el('thead', {}, el('tr', {}, headers.map(h => el('th', {}, h)))), el('tbody', {}, rows.map(r => el('tr', {}, r.map(v => el('td', {}, v)))))); const wrapper = el('div', { class: 'scroll-table', tabIndex: 0, ariaLabel: 'Table; scroll horizontally if needed' }, t); return wrapper; }
 function panel(title, ...content) { return el('div', { class: 'panel' }, el('h2', {}, title), ...content); }
 function download(name, content, type) { const url = URL.createObjectURL(new Blob([content], { type })); const a = el('a', { href: url, download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+exports.simulationRates = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
+exports.simulationUpdateMs = 200;
+// Continuous-mode rate control. Changing the rate never touches the experiment or its timer.
+function simulationSpeed(rates, initial, unit = 'samples') {
+    let index = rates.indexOf(initial);
+    if (index < 0)
+        throw Error('Invalid initial simulation speed');
+    const display = el('span', { class: 'simulation-speed-value', 'aria-live': 'polite', 'aria-atomic': 'true' });
+    const slower = (0, exports.button)('−', () => change(-1), 'simulation-speed-step'), faster = (0, exports.button)('+', () => change(1), 'simulation-speed-step');
+    slower.setAttribute('aria-label', 'Decrease continuous speed');
+    slower.title = 'Decrease continuous speed';
+    faster.setAttribute('aria-label', 'Increase continuous speed');
+    faster.title = 'Increase continuous speed';
+    const control = el('div', { class: 'simulation-speed', role: 'group', 'aria-label': 'Continuous speed' }, el('span', { class: 'simulation-speed-label' }, 'Continuous speed'), el('div', { class: 'simulation-speed-buttons' }, slower, display, faster));
+    function update() { const count = rates[index]; display.textContent = count.toLocaleString('en-US') + ' / update'; display.title = count + ' ' + unit + ' per update'; control.setAttribute('data-speed', String(count)); slower.disabled = index === 0; faster.disabled = index === rates.length - 1; }
+    function change(delta) { index = Math.max(0, Math.min(rates.length - 1, index + delta)); update(); }
+    update();
+    return { control, get value() { return rates[index]; } };
+}
 
 };
 
@@ -59,6 +79,8 @@ exports.rowCount = rowCount;
 exports.edit = edit;
 exports.paste = paste;
 exports.pasteWithHeaders = pasteWithHeaders;
+exports.ordinalLevels = ordinalLevels;
+exports.orderedCategories = orderedCategories;
 exports.sortColumn = sortColumn;
 exports.exportCSV = exportCSV;
 exports.importDataset = importDataset;
@@ -166,11 +188,15 @@ function pasteWithHeaders(d, c, rows) { if (!Number.isInteger(c) || c < 0 || c >
         if (rows.slice(1).some(row => j - c < row.length))
             Object.assign(d.columns[j], infer(d.columns[j].values));
 } d.revision++; }
+function ordinalLevels(col) { if (col?.level !== 'ordinal')
+    return []; const a = col.librarySettings?.ordinalOrder ?? col.provenance?.order ?? col.ordinalOrder; return Array.isArray(a) ? [...new Set(a.map(String))] : []; }
+function orderedCategories(values, col, fallback = null) { const list = [...new Set(values)], order = ordinalLevels(col); if (!order.length)
+    return fallback ? list.sort(fallback) : list; const rank = new Map(order.map((v, i) => [v, i])); return list.sort((a, b) => (rank.get(String(a)) ?? order.length) - (rank.get(String(b)) ?? order.length) || (fallback ? fallback(a, b) : 0)); }
 function sortColumn(d, index, descending = false) { const col = d.columns[index]; const compare = (a, b) => { if (a === '' || b === '')
-    return a === '' ? (b === '' ? 0 : 1) : -1; const x = numeric(a), y = numeric(b); const order = col.level === 'ordinal' ? col.librarySettings?.ordinalOrder : null; if (Array.isArray(order) && order.length) {
+    return a === '' ? (b === '' ? 0 : 1) : -1; const x = numeric(a), y = numeric(b); const order = ordinalLevels(col); if (Array.isArray(order) && order.length) {
     const i = order.indexOf(a), j = order.indexOf(b);
     if (i >= 0 || j >= 0)
-        return (descending ? -1 : 1) * ((i < 0 ? order.length : i) - (j < 0 ? order.length : j));
+        return i < 0 ? 1 : j < 0 ? -1 : (descending ? -1 : 1) * (i - j);
 } return (descending ? -1 : 1) * (col.level === 'scale' && x !== null && y !== null ? x - y : String(a).localeCompare(String(b))); }; if (d.kind === 'lists')
     col.values.sort(compare);
 else {
@@ -272,13 +298,13 @@ function oneMean({ n, mean, sd, reference, alternative, confidence = .95, exclud
     throw Error('Use an integer sample size of 2–1,000,001, finite means, and a positive sample SD.'); if (!['less', 'greater', 'different'].includes(alternative))
     throw Error('Choose an alternative direction'); const df = n - 1, se = sd / Math.sqrt(n), t = (mean - reference) / se; if (!Number.isFinite(t))
     throw Error('Test statistic is not finite'); const p = alternative === 'greater' ? (0, numerical_js_1.tSF)(t, df) : alternative === 'less' ? (0, numerical_js_1.tSF)(-t, df) : 2 * (0, numerical_js_1.tSF)(Math.abs(t), df); const ranges = alternative === 'greater' ? [[t, null]] : alternative === 'less' ? [[null, t]] : [[null, -Math.abs(t)], [Math.abs(t), null]]; const critical = (0, numerical_js_1.tQuantile)((1 + confidence) / 2, df); return { type: 'test', title: 'One-sample mean — Student t', alternative, reference, n, mean, sd, df, t, p, effect: (mean - reference) / sd, difference: mean - reference, interval: [mean - critical * se, mean + critical * se], confidence, excluded, plot: { distribution: 't', df, ranges }, warnings: n <= 30 ? ['Check that the sample is a simple random sample and that the population distribution is approximately normal.'] : ['Check that the sample is a simple random sample. A large sample does not correct selection bias; consider severe skew or outliers.'] }; }
-function frequencies(values) { const map = new Map(); let missing = 0; for (const x of values) {
+function frequencies(values, column) { const map = new Map(); let missing = 0; for (const x of values) {
     if (String(x ?? '').trim() === '') {
         missing++;
         continue;
     }
     map.set(x, (map.get(x) || 0) + 1);
-} return { missing, rows: [...map].map(([value, n]) => ({ value, n })), n: values.length - missing }; }
+} return { missing, rows: (0, model_js_1.orderedCategories)(map.keys(), column).map(value => ({ value, n: map.get(value) })), n: values.length - missing }; }
 function correlation(pairs) { let mx = 0, my = 0, xx = 0, yy = 0, xy = 0, n = 0; for (const [x, y] of pairs) {
     n++;
     const dx = x - mx, dy = y - my;
@@ -311,7 +337,7 @@ function relationship(d, response, predictor, positive, indices = null) { if (re
             groups.set(key, []);
         groups.get(key).push(v);
     }
-    const groupRows = [...groups].map(([label, values]) => ({ label, ...summary(values) }));
+    const groupRows = (0, model_js_1.orderedCategories)(groups.keys(), a ? predictor : response).map(label => ({ label, ...summary(groups.get(label)) }));
     const total = summary(groupRows.flatMap(g => g.nums));
     let between = 0;
     for (const g of groupRows)
@@ -322,7 +348,7 @@ function relationship(d, response, predictor, positive, indices = null) { if (re
         return { ...base, measure: 'ROC AUC', term: 'roc_auc', value: auc(groups.get(positive), groups.get(neg)), groups: groupRows, positive };
     }
     return { ...base, measure: 'η²', term: 'eta2', value: eta, groups: groupRows };
-} const rows = [...new Set(pairs.map(p => p[0]))], cols = [...new Set(pairs.map(p => p[1]))], ri = new Map(rows.map((x, i) => [x, i])), ci = new Map(cols.map((x, i) => [x, i])), counts = rows.map(() => cols.map(() => 0)); for (const [x, y] of pairs)
+} const rows = (0, model_js_1.orderedCategories)(pairs.map(p => p[0]), response), cols = (0, model_js_1.orderedCategories)(pairs.map(p => p[1]), predictor), ri = new Map(rows.map((x, i) => [x, i])), ci = new Map(cols.map((x, i) => [x, i])), counts = rows.map(() => cols.map(() => 0)); for (const [x, y] of pairs)
     counts[ri.get(x)][ci.get(y)]++; const rt = counts.map(r => r.reduce((s, x) => s + x, 0)), ct = cols.map((_, i) => counts.reduce((s, r) => s + r[i], 0)); let chi = 0; for (let i = 0; i < rows.length; i++)
     for (let j = 0; j < cols.length; j++) {
         const expected = rt[i] * ct[j] / n;
@@ -728,7 +754,7 @@ function groupFilters(d, columnId, cutText = '', { targetId = null, base = null 
     else {
         const restrictions = (Array.isArray(base) ? base : [base]).filter(Boolean).map(f => typeof f === 'string' ? f : f.expression ? { expression: f.expression, bindings: f.bindings } : null).filter(Boolean);
         const p = selectRows(d, restrictions, { columnId: targetId });
-        const levels = [...new Set(p.indices.map(i => c.values[i]).filter(v => v != null && String(v).trim() !== '').map(String))].sort();
+        const levels = (0, model_js_1.orderedCategories)(p.indices.map(i => c.values[i]).filter(v => v != null && String(v).trim() !== '').map(String), c, (a, b) => a < b ? -1 : a > b ? 1 : 0);
         if (!levels.length)
             throw Error('No nonmissing categories.');
         if (levels.length > 50)
@@ -2990,8 +3016,9 @@ function comparisonLayout(groups, { axis = 'shared', frequency = 'relative' } = 
 // with translucent fills and distinct outlines; individual boxplots follow below.
 function overlayHistBox(groups, options = {}) {
     const frequency = options.frequency || 'relative', layout = comparisonLayout(groups, { axis: 'shared', frequency }), { lo, hi, bins } = layout.rows[0] || { lo: 0, hi: 1, bins: 4 };
-    const rowH = 53, top = 34, base = 210, plotH = 150, boxStart = 264, axisY = boxStart + groups.length * rowH + 5;
+    const rowH = 53, top = 34, plotH = 460 / 2.5, base = 60 + plotH, boxStart = base + 54, axisY = boxStart + groups.length * rowH + 5;
     const s = canvas('Overlaid histograms with separate boxplots on a common axis', axisY + 47), x = v => 150 + (v - lo) / (hi - lo) * 460;
+    s.setAttribute('data-combined-histogram', 'true');
     for (let k = 0; k <= 4; k++) {
         const h = layout.max * k / 4, Y = base - plotH * k / 4;
         line(s, 150, Y, 610, Y, '#e5e9ee');
@@ -3020,7 +3047,7 @@ function overlayHistBox(groups, options = {}) {
         line(s, x(v), base, x(v), base + 5);
         text(s, x(v), base + 20, fmt(v));
     }
-    text(s, 150, 249, 'Boxplots (same scale as histograms)', 'start');
+    text(s, 150, base + 39, 'Boxplots (same scale as histograms)', 'start');
     for (let g = 0; g < groups.length; g++) {
         const a = groups[g], color = colors[g % colors.length], y = boxStart + g * rowH + 22, label = a.label || 'Sample';
         const labelEl = svgEl('text', { x: 143, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: color, 'font-weight': 600 }, label.length > 24 ? label.slice(0, 23) + '…' : label);
@@ -3064,20 +3091,20 @@ function drawBox(s, a, x, y, color, index, modified = false) {
 function comparisonColor(i) { return colors[i % colors.length]; }
 // Each histogram is aligned with its boxplot. Shared mode uses the same x and y scales and bin boundaries.
 function histBox(groups, options = {}) { if (options.axis === 'overlay')
-    return overlayHistBox(groups, options); const axis = options.axis || 'shared', frequency = options.frequency || 'relative', layout = comparisonLayout(groups, { axis, frequency }), rowH = 205, s = canvas('Aligned histograms and boxplots — ' + axis + ' axes', Math.max(90, groups.length * rowH + 25)); for (let g = 0; g < groups.length; g++) {
-    const a = groups[g], { lo, hi, bins, heights } = layout.rows[g], color = colors[g % colors.length], top = g * rowH + 14, base = top + 105, x = v => 62 + (v - lo) / (hi - lo) * 548;
+    return overlayHistBox(groups, options); const axis = options.axis || 'shared', frequency = options.frequency || 'relative', layout = comparisonLayout(groups, { axis, frequency }), plotH = 548 / 2.5, rowH = 205 + plotH - 75, s = canvas('Aligned histograms and boxplots — ' + axis + ' axes', Math.max(90, groups.length * rowH + 25)); s.setAttribute('data-combined-histogram', 'true'); for (let g = 0; g < groups.length; g++) {
+    const a = groups[g], { lo, hi, bins, heights } = layout.rows[g], color = colors[g % colors.length], top = g * rowH + 14, base = top + 30 + plotH, x = v => 62 + (v - lo) / (hi - lo) * 548;
     text(s, 62, top, a.label || 'Sample', 'start');
     if (!a.n) {
         text(s, 325, top + 55, 'No valid quantitative observations');
         continue;
     }
     for (let k = 0; k <= 2; k++) {
-        const h = layout.max * k / 2, Y = base - 75 * k / 2;
+        const h = layout.max * k / 2, Y = base - plotH * k / 2;
         line(s, 62, Y, 610, Y, '#e5e9ee');
         text(s, 55, Y + 4, fmt(h), 'end');
     }
     for (let i = 0; i < bins; i++) {
-        const h = heights[i] / layout.max * 75;
+        const h = heights[i] / layout.max * plotH;
         s.append(svgEl('rect', { x: 62 + i * 548 / bins, y: base - h, width: 548 / bins, height: h, fill: color, 'fill-opacity': .9, stroke: '#ffffff', 'stroke-width': .7 }));
     }
     line(s, 62, base, 610, base);
@@ -3097,7 +3124,7 @@ function histBox(groups, options = {}) { if (options.axis === 'overlay')
     for (const v of a.nums)
         if (v < wl || v > wh)
             s.append(svgEl('circle', { cx: x(v), cy: y, r: 2.5, stroke: color, fill: 'white' }));
-    line(s, x(a.mean), base - 78, x(a.mean), y + 12, '#be722b', { 'stroke-dasharray': '4 4' });
+    line(s, x(a.mean), base - plotH - 3, x(a.mean), y + 12, '#be722b', { 'stroke-dasharray': '4 4' });
     const mx = x(a.mean);
     s.append(svgEl('path', { d: `M ${mx} ${y - 5} l 5 5 -5 5 -5 -5 Z`, fill: '#be722b' }));
     if (axis === 'parallel' || g === groups.length - 1) {
@@ -3110,7 +3137,7 @@ function histBox(groups, options = {}) { if (options.axis === 'overlay')
         }
     }
 } text(s, 330, groups.length * rowH + 15, (frequency === 'count' ? 'Frequency' : 'Relative frequency') + ' · ' + (axis === 'shared' ? 'shared numerical axis' : 'individual numerical axes') + ' · diamond = mean'); return s; }
-function scatter(points) { const s = canvas('Scatterplot'); if (!points.length)
+function scatter(points, { xLabel = '', yLabel = '' } = {}) { const s = canvas(xLabel && yLabel ? `${yLabel} versus ${xLabel}` : 'Scatterplot', xLabel || yLabel ? 310 : 300); if (!points.length)
     return s; let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity; for (const [x, y] of points) {
     xmin = Math.min(x, xmin);
     xmax = Math.max(x, xmax);
@@ -3127,7 +3154,9 @@ function scatter(points) { const s = canvas('Scatterplot'); if (!points.length)
     text(s, X(a), 265, fmt(a));
     text(s, 48, Y(b) + 4, fmt(b), 'end');
 } for (const [x, y] of points)
-    s.append(svgEl('circle', { cx: X(x), cy: Y(y), r: 4, fill: '#176d78', 'fill-opacity': .7 })); return s; }
+    s.append(svgEl('circle', { cx: X(x), cy: Y(y), r: 4, fill: '#176d78', 'fill-opacity': .7 })); if (xLabel)
+    text(s, 330, 294, xLabel); if (yLabel)
+    s.append(svgEl('text', { x: 12, y: 140, transform: 'rotate(-90 12 140)', 'text-anchor': 'middle', 'font-size': 12, fill: '#263f4a' }, yLabel)); return s; }
 function barPlot(rows) { const s = canvas('Categorical frequency bar chart', Math.max(160, rows.length * 29 + 40)); const max = Math.max(1, ...rows.map(r => r.n)); rows.forEach((r, i) => { const y = 20 + i * 29; text(s, 145, y + 13, String(r.value).slice(0, 21), 'end'); s.append(svgEl('rect', { x: 155, y, width: 410 * r.n / max, height: 19, fill: '#74b6bf' })); text(s, 160 + 410 * r.n / max, y + 14, r.n, 'start'); }); return s; }
 // Distribution calculators use blue; the existing t-test plot continues to use red.
 function distributionPlot(spec) {
@@ -3317,7 +3346,7 @@ function standalonePlot(model) {
         return categoricalPlot(model);
     if (model.kind === 'stem')
         return stemPlot(model);
-    const { kind, settings: o, rows, compact } = model, a = (0, appearance_js_1.appearance)(o), overlay = o.axis === 'overlay', rowH = kind === 'boxplot' ? 110 : 235, panels = overlay ? 1 : rows.length, header = o.title ? 34 : 10, foot = overlay ? rows.length * 19 + 30 : 20, s = canvas(o.title || kind, header + panels * rowH + foot);
+    const { kind, settings: o, rows, compact } = model, a = (0, appearance_js_1.appearance)(o), overlay = o.axis === 'overlay', rowH = kind === 'boxplot' ? 110 : kind === 'histogram' ? 83 + 542 / 2.5 : 235, panels = overlay ? 1 : rows.length, header = o.title ? 34 : 10, foot = overlay ? rows.length * 19 + 30 : 20, s = canvas(o.title || kind, header + panels * rowH + foot);
     s.setAttribute('data-standalone-plot', kind);
     if (o.title)
         text(s, 320, 22, o.title);
@@ -3837,7 +3866,7 @@ const dom_js_1 = require("./dom.js");
 const topics = {
     lln: [['What does the law of large numbers say?', 'As the number of independent draws increases, the relative frequency of each outcome tends toward its probability. Individual results are unpredictable; the graph may move away from the expected value before moving closer.'], ['How to interpret the graph', 'Each bar shows the fraction of draws with that outcome. The expected probability marker is fixed. The bars need not approach their markers monotonically, and a large number of trials does not guarantee an exact match.']],
     clt: [['Population, sample, and sampling distribution', 'The population graph shows the distribution of one observation. The latest sample shows observations from one random sample. The sampling distribution records one mean per repeated sample. For a Bernoulli population the mean is the proportion of successes.'], ['Standard error and sample size', 'For independent observations with finite variance, the mean of the sampling distribution equals the population mean and its SD is the population SD divided by the square root of n. A larger sample size makes sample means less variable.'], ['When is the normal approximation appropriate?', 'For a normal population, the sample mean is exactly normal. For other populations with finite variance, the CLT describes convergence toward normality as sample size increases. Strong skewness or rare events may require much larger samples; infinite variance is outside this usual CLT.'], ['Graph scales and bins', 'The graphs share the same horizontal scale unless you zoom. The sampling histogram uses smaller bins as standard error decreases; vertical scales are separate. The population graph uses its known density or probability masses.']],
-    coverage: [['What does confidence level mean?', 'A 95% confidence procedure captures the fixed population mean in about 95% of repeated samples when its conditions hold. Once an interval is calculated, it either contains the mean or does not. The mean does not change between samples.'], ['How to read the interval graphs', 'Each horizontal line is one interval. Blue intervals contain the true mean; red intervals miss it. All methods use the same original samples, in matching order. Invalid intervals are counted separately, and reported coverage uses valid intervals.'], ['Choosing an interval method', 'The t interval estimates population SD from each sample. The z interval uses the known population SD. For a normal population the corresponding classical methods have their stated coverage. Strong skewness and small samples can change actual coverage.'], ['Bootstrap repetitions', 'This is the number of resamples used to form EACH percentile bootstrap interval, not the number of original samples. Resampling with replacement from the original sample approximates the uncertainty in its mean. Bootstrap coverage is not guaranteed, particularly with small or highly skewed samples.']],
+    coverage: [['What does confidence level mean?', 'A 95% confidence procedure captures the fixed population mean in about 95% of repeated samples when its conditions hold. Once an interval is calculated, it either contains the mean or does not. The mean does not change between samples.'], ['How to read the interval graphs', 'Each horizontal line is one interval. Blue intervals contain the true mean; red intervals miss it. All methods use the same original samples, in matching order. A zero-width interval is counted as capturing or missing the mean just like any other interval. Genuinely undefined intervals are counted separately. Coverage is the fraction of all 100 original samples producing an interval that captures the true mean.'], ['Choosing an interval method', 'The t interval estimates population SD from each sample. The z interval uses the known population SD. For a normal population the corresponding classical methods have their stated coverage. Strong skewness and small samples can change actual coverage.'], ['Bootstrap repetitions', 'This is the number of resamples used to form EACH percentile bootstrap interval, not the number of original samples. Resampling with replacement from the original sample approximates the uncertainty in its mean. Bootstrap coverage is not guaranteed, particularly with small or highly skewed samples.']],
     hypothesis: [['What is a null-boundary population?', 'The null-boundary population has its parameter equal to the hypothesized value. For a directional null, other parameter values can also make the null true. For mean tests we shift the actual population to the hypothesized mean, preserving its shape and SD. For proportions we use the hypothesized Bernoulli probability.'], ['Rejection regions, errors and power', 'Reject when p is at most α. A Type I error rejects a true null. A Type II error does not reject a false null. Power is the probability of rejecting when the alternative is true. The null-boundary error rate may differ from α for discrete or approximate tests.'], ['Interpreting p-value histograms', 'Blue means a correct decision and red means an error. The significance level divides the histogram exactly. Heights are probability densities, so areas equal relative frequencies among valid tests. A continuous exactly calibrated null has uniform p-values at its boundary; exact discrete tests need not.'], ['Theoretical and simulated probabilities', 'Normal mean tests have known statistic distributions; proportion tests use binomial masses. For other populations, repeated random samples estimate error rates. Simulated rates vary with the seed and the number of valid experiments. Undefined tests are reported separately.'], ['Probability of rejecting the null hypothesis', 'Keep the hypothesized value fixed while varying the actual parameter. The red part is the Type I error probability within the null region; the blue part is power in the alternative region. Mean sweeps shift the population without changing shape or SD. Open points or pale bars are simulation estimates in Both mode.']],
     robustness: [['Why compare methods on identical samples?', 'Each repetition uses the same original observations for every selected method, so differences in decisions come from the methods, not different original samples. Resampling procedures have their own independent reproducible random streams.'], ['What does robustness mean?', 'A robust procedure keeps its actual Type I error reasonably close to its nominal level when assumptions are moderately violated. Power is also important, but a test with excessive false positives is not necessarily better.'], ['Test assumptions and targets', 'All current comparisons target means or a Bernoulli proportion. The ordinary t tests assume normal populations for exact small-sample calibration; pooled t additionally assumes equal variances. Welch accommodates unequal variances. Bootstrap is approximate. A permutation test of two samples requires exchangeability under the null; equal means alone do not imply exchangeability. Under unequal shapes or spreads its rejection rate is diagnostic, not guaranteed calibration. Median and rank tests are intentionally not treated as mean tests.'], ['Interpreting error rates and simulation uncertainty', 'When the selected mean or proportion null is true, red marks rejection; when the alternative is true, red marks non-rejection. In the permutation comparison these are measured against the mean null, not a claim that the distributions are equal. Rates are conditional on valid tests; invalid counts are displayed separately. Monte Carlo SE approximates the variability of each estimated rejection rate. More experiments reduce this uncertainty.']]
 };
@@ -3934,11 +3963,11 @@ function statisticPlot(s, highlight) {
     svg.append(node('text', { x: (L + R) / 2, y: 213, 'text-anchor': 'middle', 'font-size': 12, fill: ink }, d.label));
     return svg;
 }
-function hypothesisSimulationForm({ field, number, svgExport, populationContext } = {}) {
+function hypothesisSimulationForm({ field, number, svgExport, populationContext, defaultAlpha = .05 } = {}) {
     const root = (0, dom_js_1.panel)('Hypothesis testing');
     root.classList.add('simulation-panel', 'hypothesis-simulation-panel');
     const summary = (0, dom_js_1.el)('span', { class: 'simulation-summary' }), status = (0, dom_js_1.el)('p', { class: 'muted', role: 'status' }), error = (0, dom_js_1.el)('p', { class: 'warning', role: 'alert', hidden: true }), metrics = (0, dom_js_1.el)('div', { class: 'simulation-metrics' }), charts = (0, dom_js_1.el)('div', { class: 'hypothesis-charts' }), details = (0, dom_js_1.el)('div'), exports = (0, dom_js_1.el)('div'), output = (0, dom_js_1.el)('div', {}, metrics, charts), paramArea = (0, dom_js_1.el)('div', { class: 'form-grid' });
-    const method = (0, dom_js_1.select)(Object.entries(hypothesis_simulation_js_1.hypothesisSimulationMethods), 't'), kind = (0, dom_js_1.select)([['distribution', 'Theoretical distribution'], ['population', 'Saved / drawn population'], ['discrete', 'Enter discrete values and probabilities']], 'distribution'), dist = (0, dom_js_1.select)(Object.entries(clt_js_1.cltDistributions).map(([k, v]) => [k, v.title]), 'normal'), p = number(.6), reference = number(0), alternative = (0, dom_js_1.select)([['different', '≠ (two-sided)'], ['less', '< (left-tailed)'], ['greater', '> (right-tailed)']], 'different'), alpha = number(.05), n = number(20), batch = number(100), seed = number((0, generate_js_1.randomSeed)()), auto = (0, dom_js_1.el)('input', { type: 'checkbox', checked: true });
+    const method = (0, dom_js_1.select)(Object.entries(hypothesis_simulation_js_1.hypothesisSimulationMethods), 't'), kind = (0, dom_js_1.select)([['distribution', 'Theoretical distribution'], ['population', 'Saved / drawn population'], ['discrete', 'Enter discrete values and probabilities']], 'distribution'), dist = (0, dom_js_1.select)(Object.entries(clt_js_1.cltDistributions).map(([k, v]) => [k, v.title]), 'normal'), p = number(.6), reference = number(0), alternative = (0, dom_js_1.select)([['different', '≠ (two-sided)'], ['less', '< (left-tailed)'], ['greater', '> (right-tailed)']], 'different'), alpha = number(defaultAlpha), n = number(20), batch = number(100), speed = (0, dom_js_1.simulationSpeed)(dom_js_1.simulationRates.filter(rate => rate <= 100), 10), seed = number((0, generate_js_1.randomSeed)()), auto = (0, dom_js_1.el)('input', { type: 'checkbox', checked: true });
     if (seed.autoSeed)
         seed.autoSeed.parentNode?.remove();
     const graphView = (0, dom_js_1.select)([['stat', 'Test statistic distributions'], ['p', 'P-value histograms'], ['sweep', 'Probability of rejecting H₀']], 'stat'), highlight = (0, dom_js_1.select)([['errors', 'Both errors'], ['typeI', 'Type I error'], ['typeII', 'Type II error'], ['power', 'Power']], 'errors');
@@ -4138,7 +4167,7 @@ function hypothesisSimulationForm({ field, number, svgExport, populationContext 
         return; timer = setInterval(() => { if (!document.getElementById('analysis')?.contains(root) || document.hidden) {
         root.pauseSimulation();
         return;
-    } draw(10); }, 250); draw(10); }
+    } draw(speed.value); }, dom_js_1.simulationUpdateMs); draw(speed.value); }
     graphView.addEventListener('change', render);
     highlight.addEventListener('change', render);
     method.addEventListener('change', () => { sweepRangeEdited = false; reference.value = (0, hypothesis_simulation_js_1.meanMethod)(method.value) ? '0' : '.5'; toggle(); reset(); });
@@ -4149,7 +4178,7 @@ function hypothesisSimulationForm({ field, number, svgExport, populationContext 
     alternative.addEventListener('change', reset);
     seed.addEventListener('input', () => { auto.checked = false; reset(); });
     auto.addEventListener('change', reset);
-    root.append((0, dom_js_1.el)('details', { class: 'simulation-settings result-details' }, (0, dom_js_1.el)('summary', {}, 'Population and seed settings ', summary), meanArea, pArea, field('Random seed', seed), (0, dom_js_1.el)('label', {}, auto, ' Generate a new random seed on reset'), (0, dom_js_1.button)('New random seed', () => { auto.checked = false; seed.value = String((0, generate_js_1.randomSeed)()); reset(); })), (0, dom_js_1.el)('div', { class: 'simulation-controls' }, (0, dom_js_1.el)('div', { class: 'simulation-buttons toolbar hypothesis-fields' }, field('Test method', method), field('Hypothesized value', reference), field('Alternative hypothesis', alternative), field('Sample size', n), field('Significance level', alpha)), (0, dom_js_1.el)('div', { class: 'simulation-buttons toolbar' }, one, many, field('Batch size', batch), start, pause, resetButton), (0, dom_js_1.el)('div', { class: 'simulation-buttons toolbar hypothesis-graph-controls' }, field('Graph view', graphView), field('Highlight', highlight)), status, error), sweepSettings, output, (0, dom_js_1.el)('details', { class: 'result-details' }, (0, dom_js_1.el)('summary', {}, 'Detailed results and latest sample'), details), (0, dom_js_1.el)('details', { class: 'result-details' }, (0, dom_js_1.el)('summary', {}, 'Graph export'), exports), (0, dom_js_1.el)('details', { class: 'result-details' }, (0, dom_js_1.el)('summary', {}, 'About this simulation'), (0, dom_js_1.el)('p', {}, 'Draw independent samples from a known actual population and test a hypothesized parameter. A Type I error rejects a true null; a Type II error fails to reject when the alternative is true. Power is the probability of rejection under the alternative. The t reference requires normality for exact calibration; z is approximate and may be unreliable with small expected counts. Exact binomial tests may be conservative. Each repetition draws one sample from the null boundary and one from the actual population using independent streams. For normal mean populations, the graph uses normal or central/noncentral t distributions; for proportions, exact binomial probabilities under the selected rejection rule. For other mean populations, the graph uses simulated test statistics. P-value histograms use density so areas equal proportions, and α is an exact bin boundary. Repeated samples estimate rejection rates; invalid tests are shown separately. The mean z test uses the known population SD and is exact for normal populations, approximate otherwise. Changing settings resets the experiment.')));
+    root.append((0, dom_js_1.el)('details', { class: 'simulation-settings result-details' }, (0, dom_js_1.el)('summary', {}, 'Population and seed settings ', summary), meanArea, pArea, field('Random seed', seed, 'generator_seed'), (0, dom_js_1.el)('label', {}, auto, ' Generate a new random seed on reset'), (0, dom_js_1.button)('New random seed', () => { auto.checked = false; seed.value = String((0, generate_js_1.randomSeed)()); reset(); })), (0, dom_js_1.el)('div', { class: 'simulation-controls' }, (0, dom_js_1.el)('div', { class: 'simulation-buttons toolbar hypothesis-fields' }, field('Test method', method), field('Hypothesized value', reference), field('Alternative hypothesis', alternative), field('Sample size', n, 'simulation.sampleSize'), field('Significance level', alpha, 'simulation.alpha')), (0, dom_js_1.el)('div', { class: 'simulation-buttons toolbar' }, one, many, field('Batch size', batch), start, pause, speed.control, resetButton), (0, dom_js_1.el)('div', { class: 'simulation-buttons toolbar hypothesis-graph-controls' }, field('Graph view', graphView), field('Highlight', highlight)), status, error), sweepSettings, output, (0, dom_js_1.el)('details', { class: 'result-details' }, (0, dom_js_1.el)('summary', {}, 'Detailed results and latest sample'), details), (0, dom_js_1.el)('details', { class: 'result-details' }, (0, dom_js_1.el)('summary', {}, 'Graph export'), exports), (0, dom_js_1.el)('details', { class: 'result-details' }, (0, dom_js_1.el)('summary', {}, 'About this simulation'), (0, dom_js_1.el)('p', {}, 'Draw independent samples from a known actual population and test a hypothesized parameter. A Type I error rejects a true null; a Type II error fails to reject when the alternative is true. Power is the probability of rejection under the alternative. The t reference requires normality for exact calibration; z is approximate and may be unreliable with small expected counts. Exact binomial tests may be conservative. Each repetition draws one sample from the null boundary and one from the actual population using independent streams. For normal mean populations, the graph uses normal or central/noncentral t distributions; for proportions, exact binomial probabilities under the selected rejection rule. For other mean populations, the graph uses simulated test statistics. P-value histograms use density so areas equal proportions, and α is an exact bin boundary. Repeated samples estimate rejection rates; invalid tests are shown separately. The mean z test uses the known population SD and is exact for normal populations, approximate otherwise. Changing settings resets the experiment.')));
     root.append((0, simulation_help_js_1.simulationHelp)('hypothesis'));
     parameters();
     toggle();
@@ -4175,13 +4204,13 @@ const simulation_help_js_1 = require("./simulation-help.js");
 const generate_js_1 = require("../data/generate.js");
 const numerical_js_1 = require("../math/numerical.js");
 const fmt = x => Number.isFinite(x) ? Number(x.toPrecision(5)).toString() : '—', pct = x => Number.isFinite(x) ? (100 * x).toFixed(2) + '%' : '—';
-function robustnessForm({ field, number, svgExport, populationContext } = {}) {
+function robustnessForm({ field, number, svgExport, populationContext, defaultAlpha = .05 } = {}) {
     const root = (0, dom_js_1.panel)('Hypothesis test robustness');
     root.classList.add('simulation-panel', 'robustness-panel');
-    const family = (0, dom_js_1.select)([['one', 'One mean'], ['two', 'Two independent means'], ['proportion', 'One proportion']], 'one'), n = number(20), m = number(30), reference = number(0), alt = (0, dom_js_1.select)([['different', '≠ (two-sided)'], ['less', '< (left-tailed)'], ['greater', '> (right-tailed)']], 'different'), alpha = number(.05), batch = number(100), reps = number(200), seed = number((0, generate_js_1.randomSeed)()), auto = (0, dom_js_1.el)('input', { type: 'checkbox', checked: true }), p = number(.5);
+    const family = (0, dom_js_1.select)([['one', 'One mean'], ['two', 'Two independent means'], ['proportion', 'One proportion']], 'one'), n = number(20), m = number(30), reference = number(0), alt = (0, dom_js_1.select)([['different', '≠ (two-sided)'], ['less', '< (left-tailed)'], ['greater', '> (right-tailed)']], 'different'), alpha = number(defaultAlpha), batch = number(100), speed = (0, dom_js_1.simulationSpeed)(dom_js_1.simulationRates.filter(rate => rate <= 50), 10), reps = number(200), seed = number((0, generate_js_1.randomSeed)()), auto = (0, dom_js_1.el)('input', { type: 'checkbox', checked: true }), p = number(.5);
     if (seed.autoSeed)
         seed.autoSeed.parentNode?.remove();
-    const seedField = field('Random seed', seed);
+    const seedField = field('Random seed', seed, 'generator_seed');
     seed.autoSeed?.parentNode?.remove();
     const status = (0, dom_js_1.el)('p', { role: 'status', class: 'muted' }), error = (0, dom_js_1.el)('p', { role: 'alert', class: 'warning', hidden: true }), metrics = (0, dom_js_1.el)('div', { class: 'simulation-metrics' }), charts = (0, dom_js_1.el)('div', { class: 'robustness-charts' }), details = (0, dom_js_1.el)('div'), exportArea = (0, dom_js_1.el)('div'), settingsSummary = (0, dom_js_1.el)('span', { class: 'simulation-summary' }), methodArea = (0, dom_js_1.el)('div', { class: 'robustness-methods' }), methodSelector = (0, dom_js_1.select)([]), plotChoice = field('Method on narrow screens', methodSelector);
     plotChoice.classList.add('robustness-narrow');
@@ -4190,7 +4219,7 @@ function robustnessForm({ field, number, svgExport, populationContext } = {}) {
         reset(); }), editor = (0, probability_table_js_1.probabilityTable)([['0', '0.5'], ['1', '0.5']], () => { if (kind.value === 'discrete')
         reset(); }, false, 200), distArea = (0, dom_js_1.el)('div', {}, field('Distribution', dist), area); let params = [], cache = new Map(); function parameters() { if (!cache.has(dist.value))
         cache.set(dist.value, clt_js_1.cltDistributions[dist.value].parameters.map(([k, l, v, key]) => { const input = number(k === 'sd' && dist.value === 'normal' ? sd : v); input.addEventListener('input', reset); return { k, l, input, key }; })); params = cache.get(dist.value); area.replaceChildren(...params.map(v => field(v.l, v.input, v.key))); } function toggle() { distArea.hidden = kind.value !== 'distribution'; picker.element.hidden = kind.value !== 'population'; editor.element.hidden = kind.value !== 'discrete'; } function get() { return (0, clt_js_1.cltPopulation)(kind.value === 'population' ? { type: 'population', population: picker.get() } : kind.value === 'discrete' ? { type: 'discrete', items: editor.items() } : { type: 'distribution', id: dist.value, params: Object.fromEntries(params.map(v => [v.k, (0, numerical_js_1.expression)(v.input.value)])) }); } kind.addEventListener('change', () => { toggle(); reset(); }); dist.addEventListener('change', () => { parameters(); reset(); }); parameters(); toggle(); return { element: (0, dom_js_1.el)('section', { class: 'robustness-population' }, (0, dom_js_1.el)('h3', {}, label), field('Population source', kind), distArea, picker.element, editor.element), get }; }
-    const first = popEditor('Population 1', 1), second = popEditor('Population 2', 2), popArea = (0, dom_js_1.el)('div', { class: 'robustness-populations' }, first.element, second.element), pField = field('Actual success probability', p), mField = field('Sample size 2', m), refField = field('Hypothesized value', reference), repsField = field('Resampling repetitions per test', reps, 'simulation.bootstrapReps');
+    const first = popEditor('Population 1', 1), second = popEditor('Population 2', 2), popArea = (0, dom_js_1.el)('div', { class: 'robustness-populations' }, first.element, second.element), pField = field('Actual success probability', p), mField = field('Sample size 2', m, 'simulation.sampleSize'), refField = field('Hypothesized value', reference), repsField = field('Resampling repetitions per test', reps, 'simulation.bootstrapReps');
     function selected() { return methods.filter(x => x.input.checked).map(x => x.id); }
     function setMethods() { methods = Object.entries(robustness_js_1.robustnessMethods[family.value]).map(([id, label], i) => { const input = (0, dom_js_1.el)('input', { type: 'checkbox', checked: i < 2 }); input.addEventListener('change', reset); return { id, label, input }; }); methodArea.replaceChildren(...methods.map(x => (0, dom_js_1.el)('label', {}, x.input, ' ' + x.label))); }
     function message(s = '') { error.textContent = s; error.hidden = !s; }
@@ -4240,7 +4269,7 @@ function robustnessForm({ field, number, svgExport, populationContext } = {}) {
             render();
             return;
         } try {
-            const count = Math.min(remaining, experiment.maxBatch, continuous ? 10 : 100);
+            const count = Math.min(remaining, experiment.maxBatch, continuous ? speed.value : 100);
             if (count > 0)
                 experiment.draw(count);
             remaining -= count;
@@ -4249,7 +4278,7 @@ function robustnessForm({ field, number, svgExport, populationContext } = {}) {
                 render();
             }
             else {
-                timer = setTimeout(step, continuous ? 80 : 0);
+                timer = setTimeout(step, continuous ? dom_js_1.simulationUpdateMs : 0);
                 render();
             }
         }
@@ -4285,7 +4314,7 @@ function robustnessForm({ field, number, svgExport, populationContext } = {}) {
     catch (e) {
         message(e.message);
     } });
-    root.append((0, dom_js_1.el)('details', { class: 'result-details simulation-settings' }, (0, dom_js_1.el)('summary', {}, 'Population, methods and seed settings ', settingsSummary), popArea, pField, (0, dom_js_1.el)('h3', {}, 'Methods to compare'), methodArea, repsField, setNull, seedField, (0, dom_js_1.el)('label', {}, auto, ' Generate a new random seed on reset'), (0, dom_js_1.button)('New random seed', () => { auto.checked = false; seed.value = String((0, generate_js_1.randomSeed)()); reset(); })), (0, dom_js_1.el)('div', { class: 'simulation-controls' }, (0, dom_js_1.el)('div', { class: 'simulation-buttons toolbar' }, field('Test family', family), refField, field('Alternative hypothesis', alt), field('Sample size', n), mField, field('Significance level', alpha)), (0, dom_js_1.el)('div', { class: 'simulation-buttons toolbar' }, one, many, field('Batch size', batch), run, pause, resetButton), status, error), metrics, plotChoice, charts, (0, dom_js_1.el)('p', { class: 'hypothesis-legend' }, 'Blue: correct decision · Red: error · dashed line: α'), (0, dom_js_1.el)('details', { class: 'result-details' }, (0, dom_js_1.el)('summary', {}, 'Detailed results and latest samples'), details), (0, dom_js_1.el)('details', { class: 'result-details' }, (0, dom_js_1.el)('summary', {}, 'Graph export'), exportArea), (0, simulation_help_js_1.simulationHelp)('robustness'));
+    root.append((0, dom_js_1.el)('details', { class: 'result-details simulation-settings' }, (0, dom_js_1.el)('summary', {}, 'Population, methods and seed settings ', settingsSummary), popArea, pField, (0, dom_js_1.el)('h3', {}, 'Methods to compare'), methodArea, repsField, setNull, seedField, (0, dom_js_1.el)('label', {}, auto, ' Generate a new random seed on reset'), (0, dom_js_1.button)('New random seed', () => { auto.checked = false; seed.value = String((0, generate_js_1.randomSeed)()); reset(); })), (0, dom_js_1.el)('div', { class: 'simulation-controls' }, (0, dom_js_1.el)('div', { class: 'simulation-buttons toolbar' }, field('Test family', family, 'simulation.robustFamily'), refField, field('Alternative hypothesis', alt), field('Sample size', n, 'simulation.sampleSize'), mField, field('Significance level', alpha, 'simulation.alpha')), (0, dom_js_1.el)('div', { class: 'simulation-buttons toolbar' }, one, many, field('Batch size', batch), run, pause, speed.control, resetButton), status, error), metrics, plotChoice, charts, (0, dom_js_1.el)('p', { class: 'hypothesis-legend' }, 'Blue: correct decision · Red: error · dashed line: α'), (0, dom_js_1.el)('details', { class: 'result-details' }, (0, dom_js_1.el)('summary', {}, 'Detailed results and latest samples'), details), (0, dom_js_1.el)('details', { class: 'result-details' }, (0, dom_js_1.el)('summary', {}, 'Graph export'), exportArea), (0, simulation_help_js_1.simulationHelp)('robustness'));
     second.element.hidden = mField.hidden = pField.hidden = true;
     setMethods();
     reset();
@@ -4446,6 +4475,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.coverageMethods = exports.coverageCount = void 0;
 exports.coverageSamples = coverageSamples;
 exports.coverageIntervals = coverageIntervals;
+exports.coverageIntervalsAsync = coverageIntervalsAsync;
 const intervals_js_1 = require("./intervals.js");
 const numerical_js_1 = require("../math/numerical.js");
 const generate_js_1 = require("../data/generate.js");
@@ -4465,19 +4495,19 @@ function coverageSamples(model, n, seed) {
         return { values, n, mean, sd: Math.sqrt(Math.max(0, m2 / (n - 1))) };
     });
 }
-function coverageIntervals(model, samples, method, confidence, seed, reps = 500) {
+function* coverageRows(model, samples, method, confidence, seed, reps = 500) {
     check(Object.hasOwn(exports.coverageMethods, method) && confidence > 0 && confidence < 1, 'Choose an interval method and confidence level strictly between 0 and 1.');
     check(Number.isFinite(model.mean) && samples.length === exports.coverageCount, 'A finite population mean and 100 original samples are required.');
     if (method === 'bootstrap')
         check(Number.isInteger(reps) && reps >= 100 && reps <= 5000 && samples.reduce((s, v) => s + v.n, 0) * reps <= 20000000, 'Use 100–5,000 bootstrap repetitions and at most 20 million resampling draws across all 100 samples.');
     const rng = (0, generate_js_1.seededRandom)((seed ^ 0x9e3779b9) >>> 0); // distinct from original-sample stream
-    const rows = samples.map((s, i) => {
+    for (const [i, s] of samples.entries()) {
         let interval, reason;
         try {
             if (method === 't')
-                interval = (0, intervals_js_1.oneMeanInterval)({ ...s, confidence }).interval;
+                interval = s.sd === 0 ? [s.mean, s.mean] : (0, intervals_js_1.oneMeanInterval)({ ...s, confidence }).interval;
             else if (method === 'z') {
-                check(Number.isFinite(model.sd) && model.sd > 0, 'Known population SD must be positive and finite.');
+                check(Number.isFinite(model.sd) && model.sd >= 0, 'Known population SD must be finite and nonnegative.');
                 const margin = -(0, numerical_js_1.normalQuantile)((1 - confidence) / 2) * model.sd / Math.sqrt(s.n);
                 interval = [s.mean - margin, s.mean + margin];
             }
@@ -4491,10 +4521,35 @@ function coverageIntervals(model, samples, method, confidence, seed, reps = 500)
             reason = e.message;
             interval = null;
         }
-        return { index: i, mean: s.mean, interval, contains: interval ? interval[0] <= model.mean && model.mean <= interval[1] : null, reason };
-    });
+        yield { index: i, mean: s.mean, interval, contains: interval ? interval[0] <= model.mean && model.mean <= interval[1] : null, reason };
+    }
+}
+function summarize(method, rows) {
     const captured = rows.filter(r => r.contains === true).length, missed = rows.filter(r => r.contains === false).length, invalid = rows.length - captured - missed;
-    return { method, rows, captured, missed, invalid, valid: captured + missed, total: rows.length, coverage: captured + missed ? captured / (captured + missed) : null };
+    return { method, rows, captured, missed, invalid, valid: captured + missed, total: rows.length, coverage: captured / rows.length, validCoverage: captured + missed ? captured / (captured + missed) : null };
+}
+function coverageIntervals(model, samples, method, confidence, seed, reps = 500) {
+    return summarize(method, [...coverageRows(model, samples, method, confidence, seed, reps)]);
+}
+// Preserve the identical random sequence while yielding to the UI between original samples.
+async function coverageIntervalsAsync(model, samples, method, confidence, seed, reps = 500, { cancelled = () => false, onProgress = () => { }, yieldControl = () => new Promise(resolve => setTimeout(resolve, 0)) } = {}) {
+    const rows = [];
+    onProgress(0, samples.length);
+    await yieldControl();
+    if (cancelled())
+        return null;
+    for (const row of coverageRows(model, samples, method, confidence, seed, reps)) {
+        if (cancelled())
+            return null;
+        rows.push(row);
+        if (rows.length % 4 === 0 || rows.length === samples.length) {
+            onProgress(rows.length, samples.length);
+            await yieldControl();
+            if (cancelled())
+                return null;
+        }
+    }
+    return summarize(method, rows);
 }
 
 };
@@ -4549,14 +4604,20 @@ function coveragePlot(result, mu, range) {
     svg.append(svgEl('text', { x: (l + r) / 2, y: h - 3, 'text-anchor': 'middle', 'font-size': 10, fill: '#263f4a' }, 'Population mean / interval endpoints'));
     return svg;
 }
-function coverageForm({ field, number, help, svgExport, populationContext } = {}) {
+function coverageForm({ field, number, help, svgExport, populationContext, defaultConfidence = .95 } = {}) {
     const root = (0, dom_js_1.panel)('Confidence interval coverage');
     root.classList.add('simulation-panel', 'coverage-panel');
     const summary = (0, dom_js_1.el)('span', { class: 'simulation-summary' }), status = (0, dom_js_1.el)('p', { class: 'muted', role: 'status' }), error = (0, dom_js_1.el)('p', { class: 'warning', role: 'alert', hidden: true }), output = (0, dom_js_1.el)('div', { class: 'coverage-output' }), metrics = (0, dom_js_1.el)('div', { class: 'simulation-metrics' }), charts = (0, dom_js_1.el)('div', { class: 'coverage-charts' }), details = (0, dom_js_1.el)('div'), exports = (0, dom_js_1.el)('div'), paramArea = (0, dom_js_1.el)('div', { class: 'form-grid' });
-    const kind = (0, dom_js_1.select)([['distribution', 'Theoretical distribution'], ['population', 'Saved / drawn population'], ['discrete', 'Enter discrete values and probabilities']], 'distribution'), dist = (0, dom_js_1.select)(Object.entries(clt_js_1.cltDistributions).map(([k, v]) => [k, v.title]), 'normal'), n = number(20), confidence = number(.95), reps = number(500), seed = number((0, generate_js_1.randomSeed)()), seedField = field('Random seed', seed), auto = (0, dom_js_1.el)('input', { type: 'checkbox', checked: true });
+    const kind = (0, dom_js_1.select)([['distribution', 'Theoretical distribution'], ['population', 'Saved / drawn population'], ['discrete', 'Enter discrete values and probabilities']], 'distribution'), dist = (0, dom_js_1.select)(Object.entries(clt_js_1.cltDistributions).map(([k, v]) => [k, v.title]), 'normal'), n = number(20), confidence = number(defaultConfidence), reps = number(500), seed = number((0, generate_js_1.randomSeed)()), seedField = field('Random seed', seed, 'generator_seed'), auto = (0, dom_js_1.el)('input', { type: 'checkbox', checked: true });
     if (seed.autoSeed)
         seed.autoSeed.parentNode?.remove();
-    let model = null, samples = null, usedSeed = null, params = [], paramCache = new Map(), cache = new Map();
+    let model = null, samples = null, usedSeed = null, params = [], paramCache = new Map(), cache = new Map(), generation = 0, busy = false;
+    const progress = (0, dom_js_1.el)('span', { role: 'status', 'data-coverage-progress': 'true' }), cancel = (0, dom_js_1.button)('Cancel calculation', () => stop(true)), retry = (0, dom_js_1.button)('Calculate intervals', () => safeRender()), progressArea = (0, dom_js_1.el)('div', { class: 'coverage-progress toolbar', hidden: true }, progress, cancel, retry);
+    retry.hidden = true;
+    function stop(showRetry = false) { generation++; busy = false; progressArea.hidden = !showRetry; cancel.hidden = true; retry.hidden = !showRetry; if (showRetry)
+        progress.textContent = 'Calculation cancelled. Original samples retained.'; }
+    root.pauseSimulation = () => { if (busy)
+        stop(true); };
     const methods = Object.entries(coverage_js_1.coverageMethods).map(([id, label]) => ({ id, input: (0, dom_js_1.el)('input', { type: 'checkbox', checked: id === 't' }), label })), narrow = (0, dom_js_1.select)(Object.entries(coverage_js_1.coverageMethods), 't'), narrowField = field('Method to display on narrow screens', narrow);
     narrowField.classList.add('coverage-narrow');
     const picker = (0, populations_js_1.populationPicker)(populationContext, () => { if (kind.value === 'population')
@@ -4575,6 +4636,7 @@ function coverageForm({ field, number, help, svgExport, populationContext } = {}
         throw Error('Bootstrap: use 100–5,000 repetitions and at most 20 million total resampling draws.'); return { c, b }; }
     function message(s = '') { error.textContent = s; error.hidden = !s; }
     const generate = (0, dom_js_1.button)('Generate new samples', () => { try {
+        stop();
         settings();
         if (!model)
             throw Error('Select a population with a finite mean.');
@@ -4591,6 +4653,7 @@ function coverageForm({ field, number, help, svgExport, populationContext } = {}
         message(e.message);
     } }, 'primary');
     function render() {
+        stop();
         message();
         metrics.replaceChildren();
         charts.replaceChildren();
@@ -4616,7 +4679,23 @@ function coverageForm({ field, number, help, svgExport, populationContext } = {}
             charts.append((0, dom_js_1.el)('p', { class: 'muted' }, 'Select at least one interval method.'));
             return;
         }
-        const { c, b } = settings(), results = selected.map(id => { const key = [id, c, id === 'bootstrap' ? b : 0].join(':'); if (!cache.has(key))
+        const { c, b } = settings(), keyFor = id => [id, c, id === 'bootstrap' ? b : 0].join(':');
+        if (selected.includes('bootstrap') && !cache.has(keyFor('bootstrap'))) {
+            const token = generation, key = keyFor('bootstrap');
+            busy = true;
+            progressArea.hidden = false;
+            cancel.hidden = false;
+            retry.hidden = true;
+            charts.append((0, dom_js_1.el)('p', { class: 'muted' }, 'Calculating bootstrap intervals using the existing samples…'));
+            (0, coverage_js_1.coverageIntervalsAsync)(model, samples, 'bootstrap', c, usedSeed, b, { cancelled: () => token !== generation, onProgress: (done, total) => { if (token === generation)
+                    progress.textContent = `Bootstrap intervals: ${done}/${total}`; } }).then(result => { if (token !== generation || !result)
+                return; cache.set(key, result); safeRender(); }).catch(e => { if (token === generation) {
+                stop(true);
+                message(e.message);
+            } });
+            return;
+        }
+        const results = selected.map(id => { const key = keyFor(id); if (!cache.has(key))
             cache.set(key, (0, coverage_js_1.coverageIntervals)(model, samples, id, c, usedSeed, b)); return cache.get(key); }), range = coverageRange(results, model.mean);
         charts.style.gridTemplateColumns = `repeat(${results.length}, minmax(0,1fr))`;
         for (const result of results) {
@@ -4625,7 +4704,7 @@ function coverageForm({ field, number, help, svgExport, populationContext } = {}
             if (svgExport)
                 exports.append((0, dom_js_1.el)('h3', {}, coverage_js_1.coverageMethods[result.method]), svgExport(svg));
         }
-        details.append((0, dom_js_1.el)('p', {}, `Seed used: ${usedSeed}. All methods use the same 100 original samples, in the same row order. Blue intervals capture the true mean (including endpoints); red intervals miss; × indicates an invalid interval. Invalid intervals are not classified as misses.`), (0, dom_js_1.table)(['Method', 'Captured', 'Missed', 'Invalid', 'Capture among valid'], results.map(r => [coverage_js_1.coverageMethods[r.method], r.captured, r.missed, r.invalid, r.coverage === null ? 'Undefined' : fmt(100 * r.coverage) + '%'])));
+        details.append((0, dom_js_1.el)('p', {}, `Seed used: ${usedSeed}. All methods use the same 100 original samples, in the same row order. Blue intervals capture the true mean (including endpoints); red intervals miss; × indicates an invalid interval. Coverage is captured divided by all original samples. Invalid intervals are reported separately, not classified as misses.`), (0, dom_js_1.table)(['Method', 'Captured', 'Missed', 'Invalid', 'Coverage (all samples)'], results.map(r => [coverage_js_1.coverageMethods[r.method], r.captured, r.missed, r.invalid, r.coverage === null ? 'Undefined' : fmt(100 * r.coverage) + '%'])));
         for (const r of results)
             if (r.invalid)
                 details.append((0, dom_js_1.el)('p', { class: 'muted' }, `${coverage_js_1.coverageMethods[r.method]}: ${[...new Set(r.rows.filter(v => v.reason).map(v => v.reason))].join(' ')}`));
@@ -4636,7 +4715,7 @@ function coverageForm({ field, number, help, svgExport, populationContext } = {}
     catch (e) {
         message(e.message);
     } }
-    function reset() { samples = null; usedSeed = null; cache.clear(); model = null; try {
+    function reset() { stop(); samples = null; usedSeed = null; cache.clear(); model = null; try {
         sampleSize();
         model = (0, clt_js_1.cltPopulation)(source());
         if (!Number.isFinite(model.mean))
@@ -4665,7 +4744,7 @@ function coverageForm({ field, number, help, svgExport, populationContext } = {}
         child.classList.toggle('coverage-active', child.getAttribute('data-coverage-method') === narrow.value); });
     const config = (0, dom_js_1.el)('details', { class: 'simulation-settings result-details' }, (0, dom_js_1.el)('summary', {}, 'Population and seed settings ', summary), field('Population source', kind), distArea, picker.element, editor.element, seedField, (0, dom_js_1.el)('label', { class: 'seed-auto' }, auto, ' Generate a new random seed for each new experiment'), (0, dom_js_1.button)('New random seed', () => { seed.value = String((0, generate_js_1.randomSeed)()); auto.checked = false; reset(); }));
     output.append(metrics, narrowField, (0, dom_js_1.el)('p', { class: 'coverage-legend' }, 'Blue: captures mean · Red: misses mean · Dashed line: true mean · ×: invalid'), charts, (0, dom_js_1.el)('details', { class: 'result-details' }, (0, dom_js_1.el)('summary', {}, 'Detailed results'), details), (0, dom_js_1.el)('details', { class: 'result-details' }, (0, dom_js_1.el)('summary', {}, 'Graph export'), exports));
-    root.append(config, (0, dom_js_1.el)('div', { class: 'simulation-controls' }, (0, dom_js_1.el)('div', { class: 'simulation-buttons toolbar' }, field('Sample size', n), field('Confidence level', confidence), generate, field('Bootstrap repetitions', reps)), (0, dom_js_1.el)('div', { class: 'coverage-methods' }, ...methods.map(m => (0, dom_js_1.el)('label', {}, m.input, ' ' + m.label))), status, error), output, (0, dom_js_1.el)('details', { class: 'result-details' }, (0, dom_js_1.el)('summary', {}, 'About this simulation'), (0, dom_js_1.el)('p', {}, 'A confidence level describes the long-run proportion of intervals that capture the true mean, not the probability that a particular computed interval captures it. Each run uses 100 independent samples drawn with replacement. The t method uses the sample SD; z uses the known true population SD; percentile bootstrap resamples each original sample. Small, skewed or discrete samples can lead to poor coverage. A constant sample is invalid for the t method; a zero-width percentile interval is allowed. The z method requires a positive finite population SD.'), (0, dom_js_1.el)('p', { class: 'muted' }, 'Changing the population, sample size or seed clears the samples. Changing confidence or selected methods reuses the original samples. Fixed seeds reproduce experiments; select automatic seeds for fresh independent runs.')));
+    root.append(config, (0, dom_js_1.el)('div', { class: 'simulation-controls' }, (0, dom_js_1.el)('div', { class: 'simulation-buttons toolbar' }, field('Sample size', n, 'simulation.sampleSize'), field('Confidence level', confidence, 'confidence'), generate, field('Bootstrap repetitions', reps, 'simulation.coverageBootstrapReps')), (0, dom_js_1.el)('div', { class: 'coverage-methods' }, ...methods.map(m => (0, dom_js_1.el)('label', {}, m.input, ' ' + m.label))), status, error, progressArea), output, (0, dom_js_1.el)('details', { class: 'result-details' }, (0, dom_js_1.el)('summary', {}, 'About this simulation'), (0, dom_js_1.el)('p', {}, 'A confidence level describes the long-run proportion of intervals that capture the true mean, not the probability that a particular computed interval captures it. Each run uses 100 independent samples drawn with replacement. The t method uses the sample SD; z uses the known true population SD; percentile bootstrap resamples each original sample. Small, skewed or discrete samples can lead to poor coverage. A constant sample produces a point interval for the t method; a point interval is also allowed for z or bootstrap when the formula gives zero width. These do not guarantee nominal coverage. The z method requires a finite population SD.'), (0, dom_js_1.el)('p', { class: 'muted' }, 'Changing the population, sample size or seed clears the samples. Changing confidence or selected methods reuses the original samples. Fixed seeds reproduce experiments; select automatic seeds for fresh independent runs.')));
     parameters();
     toggle();
     reset();
@@ -4734,7 +4813,7 @@ function cltForm({ field, number, help, svgExport, populationContext } = {}) {
     const root = (0, dom_js_1.panel)('Central Limit Theorem and sampling distributions');
     root.classList.add('simulation-panel', 'clt-panel');
     const summary = (0, dom_js_1.el)('span', { class: 'simulation-summary' }), status = (0, dom_js_1.el)('p', { class: 'muted', role: 'status' }), error = (0, dom_js_1.el)('p', { class: 'warning', role: 'alert', hidden: true }), output = (0, dom_js_1.el)('div', { class: 'clt-output' }), metrics = (0, dom_js_1.el)('div', { class: 'simulation-metrics' }), charts = (0, dom_js_1.el)('div', { class: 'clt-charts' }), detailsBody = (0, dom_js_1.el)('div'), exportBody = (0, dom_js_1.el)('div'), paramArea = (0, dom_js_1.el)('div', { class: 'form-grid' });
-    const kind = (0, dom_js_1.select)([['distribution', 'Theoretical distribution'], ['population', 'Saved / drawn population'], ['discrete', 'Enter discrete values and probabilities']], 'distribution'), dist = (0, dom_js_1.select)(Object.entries(clt_js_1.cltDistributions).map(([k, v]) => [k, v.title]), 'exponential'), n = number(10), batch = number(100), speed = (0, dom_js_1.select)([['1', '1 sample per update'], ['10', '10 samples per update'], ['50', '50 samples per update']], '10'), seed = number((0, generate_js_1.randomSeed)()), seedField = field('Random seed', seed), auto = (0, dom_js_1.el)('input', { type: 'checkbox' }), normal = (0, dom_js_1.el)('input', { type: 'checkbox', checked: false }), zoom = (0, dom_js_1.el)('input', { type: 'checkbox', checked: false });
+    const kind = (0, dom_js_1.select)([['distribution', 'Theoretical distribution'], ['population', 'Saved / drawn population'], ['discrete', 'Enter discrete values and probabilities']], 'distribution'), dist = (0, dom_js_1.select)(Object.entries(clt_js_1.cltDistributions).map(([k, v]) => [k, v.title]), 'exponential'), n = number(10), batch = number(100), speed = (0, dom_js_1.simulationSpeed)(dom_js_1.simulationRates.filter(rate => rate <= 200), 10), seed = number((0, generate_js_1.randomSeed)()), seedField = field('Random seed', seed, 'generator_seed'), auto = (0, dom_js_1.el)('input', { type: 'checkbox' }), normal = (0, dom_js_1.el)('input', { type: 'checkbox', checked: false }), zoom = (0, dom_js_1.el)('input', { type: 'checkbox', checked: false });
     if (seed.autoSeed)
         seed.autoSeed.parentNode?.remove();
     let model = null, experiment = null, timer = null, params = [], paramCache = new Map();
@@ -4845,11 +4924,11 @@ function cltForm({ field, number, help, svgExport, populationContext } = {}) {
         getExperiment();
         message();
         status.textContent = 'Running…';
-        const step = () => draw(Math.min(Number(speed.value), Math.floor(clt_js_1.cltLimits.observationsPerBatch / sampleSize())));
+        const step = () => draw(Math.min(speed.value, Math.floor(clt_js_1.cltLimits.observationsPerBatch / sampleSize())));
         timer = setInterval(() => { const host = document.getElementById('analysis'); if (!host?.contains(root) || host.hidden || document.hidden) {
             root.pauseSimulation();
             return;
-        } step(); }, 200);
+        } step(); }, dom_js_1.simulationUpdateMs);
         step();
     }
     catch (e) {
@@ -4870,7 +4949,7 @@ function cltForm({ field, number, help, svgExport, populationContext } = {}) {
         } });
     const settings = (0, dom_js_1.el)('details', { class: 'simulation-settings result-details' }, (0, dom_js_1.el)('summary', {}, 'Population and seed settings ', summary), field('Population source', kind), distArea, picker.element, editor.element, seedField, (0, dom_js_1.el)('label', { class: 'seed-auto' }, auto, ' Generate a new random seed for each new experiment'), (0, dom_js_1.button)('New random seed', () => { seed.value = String((0, generate_js_1.randomSeed)()); reset('Seed changed. Experiment reset.'); }));
     output.append(metrics, (0, dom_js_1.el)('div', { class: 'clt-options' }, (0, dom_js_1.el)('label', {}, zoom, ' Zoom sampling distribution'), (0, dom_js_1.el)('label', {}, normal, ' Show normal reference (orange; approximation unless population is normal)')), charts, (0, dom_js_1.el)('details', { class: 'result-details' }, (0, dom_js_1.el)('summary', {}, 'Detailed results and latest sample'), detailsBody), (0, dom_js_1.el)('details', { class: 'result-details' }, (0, dom_js_1.el)('summary', {}, 'Graph export'), exportBody));
-    root.append(settings, (0, dom_js_1.el)('div', { class: 'simulation-controls' }, (0, dom_js_1.el)('div', { class: 'simulation-buttons toolbar' }, field('Sample size', n), one, many, field('Batch size', batch), start, pause, field('Continuous speed', speed), resetButton), status, error), output, (0, dom_js_1.el)('details', { class: 'result-details' }, (0, dom_js_1.el)('summary', {}, 'About this simulation'), help?.('central_limit_theorem', 'Central Limit Theorem'), (0, dom_js_1.el)('p', {}, 'For independent observations from a population with finite mean and finite variance, the distribution of sample means approaches a normal shape as sample size increases (when the variance is positive). Its mean equals the population mean, and its standard deviation equals the population SD divided by the square root of sample size. For Bernoulli observations (0 and 1), the sample mean is the sample proportion. A binomial population instead counts successes in a specified number of trials per observation.'), (0, dom_js_1.el)('p', { class: 'muted' }, 'Change the sample size to start a new sampling experiment with the same population. Reset preserves a fixed seed. Maximum 100,000 samples, 200 observations per sample and 10,000 observations per batch.')));
+    root.append(settings, (0, dom_js_1.el)('div', { class: 'simulation-controls' }, (0, dom_js_1.el)('div', { class: 'simulation-buttons toolbar' }, field('Sample size', n, 'simulation.sampleSize'), one, many, field('Batch size', batch), start, pause, speed.control, resetButton), status, error), output, (0, dom_js_1.el)('details', { class: 'result-details' }, (0, dom_js_1.el)('summary', {}, 'About this simulation'), help?.('central_limit_theorem', 'Central Limit Theorem'), (0, dom_js_1.el)('p', {}, 'For independent observations from a population with finite mean and finite variance, the distribution of sample means approaches a normal shape as sample size increases (when the variance is positive). Its mean equals the population mean, and its standard deviation equals the population SD divided by the square root of sample size. For Bernoulli observations (0 and 1), the sample mean is the sample proportion. A binomial population instead counts successes in a specified number of trials per observation.'), (0, dom_js_1.el)('p', { class: 'muted' }, 'Change the sample size to start a new sampling experiment with the same population. Reset preserves a fixed seed. Maximum 100,000 samples, 200 observations per sample and 10,000 observations per batch.')));
     parameters();
     toggle();
     reset();
@@ -4974,7 +5053,7 @@ function llnForm({ field, number, help, svgExport } = {}) {
     if (seed.autoSeed) {
         seed.autoSeed.parentNode?.remove();
     }
-    const auto = (0, dom_js_1.el)('input', { type: 'checkbox' }), batch = number(100), speed = (0, dom_js_1.select)([['1', '1 draw per update'], ['10', '10 draws per update'], ['100', '100 draws per update'], ['1000', '1,000 draws per update']], '10');
+    const auto = (0, dom_js_1.el)('input', { type: 'checkbox' }), batch = number(100), speed = (0, dom_js_1.simulationSpeed)(dom_js_1.simulationRates.filter(rate => rate <= 1000), 10, 'draws');
     root.classList.add('simulation-panel', 'lln-panel');
     const summary = (0, dom_js_1.el)('span', { class: 'simulation-summary' }), metrics = (0, dom_js_1.el)('div', { class: 'simulation-metrics' }), legend = (0, dom_js_1.el)('div', { class: 'lln-legend' }, (0, dom_js_1.el)('span', {}, '■ Observed relative frequency'), (0, dom_js_1.el)('span', {}, '━ Theoretical probability')), graph = (0, dom_js_1.el)('div', { class: 'lln-chart-scroll' }), resultBody = (0, dom_js_1.el)('div'), exportBody = (0, dom_js_1.el)('div');
     const results = (0, dom_js_1.el)('details', { class: 'result-details' }, (0, dom_js_1.el)('summary', {}, 'Detailed results'), resultBody), exportDetails = (0, dom_js_1.el)('details', { class: 'result-details' }, (0, dom_js_1.el)('summary', {}, 'Graph export'), exportBody);
@@ -5057,9 +5136,9 @@ function llnForm({ field, number, help, svgExport } = {}) {
         timer = setInterval(() => { const host = document.getElementById('analysis'); if (!host?.contains(root) || host.hidden || document.hidden) {
             root.pauseSimulation();
             return;
-        } draw(Number(speed.value)); }, 150);
+        } draw(speed.value); }, dom_js_1.simulationUpdateMs);
         status.textContent = 'Running…';
-        draw(Number(speed.value));
+        draw(speed.value);
         controls();
     }
     catch (e) {
@@ -5070,7 +5149,7 @@ function llnForm({ field, number, help, svgExport } = {}) {
     auto.addEventListener('change', () => reset('Seed setting changed. Experiment reset.'));
     const settings = (0, dom_js_1.el)('details', { class: 'simulation-settings result-details' }, (0, dom_js_1.el)('summary', {}, 'Experiment settings ', summary), editor.element, seedField, (0, dom_js_1.el)('label', { class: 'seed-auto' }, auto, ' Generate a new random seed for each new experiment'), (0, dom_js_1.button)('New random seed', () => { seed.value = String((0, generate_js_1.randomSeed)()); reset('Seed changed. Experiment reset.'); }));
     const instructions = (0, dom_js_1.el)('details', { class: 'result-details' }, (0, dom_js_1.el)('summary', {}, 'About this simulation'), (0, dom_js_1.el)('p', {}, 'Each draw is independent and uses the same probabilities. As the number of draws increases, relative frequencies tend to get closer to their probabilities, although not on every draw.'), help?.('law_large_numbers', 'Law of Large Numbers'), (0, dom_js_1.el)('p', { class: 'muted' }, 'Continuous mode updates about every 150 ms. Pause and resume preserve the counts and random sequence. Reset or edit the outcomes to begin a new experiment. Up to 10,000,000 draws per experiment.'));
-    root.append(settings, (0, dom_js_1.el)('div', { class: 'simulation-controls' }, (0, dom_js_1.el)('div', { class: 'simulation-buttons toolbar' }, one, many, field('Batch size', batch), start, pause, field('Continuous speed', speed), resetButton), status, error), output, instructions);
+    root.append(settings, (0, dom_js_1.el)('div', { class: 'simulation-controls' }, (0, dom_js_1.el)('div', { class: 'simulation-buttons toolbar' }, one, many, field('Batch size', batch), start, pause, speed.control, resetButton), status, error), output, instructions);
     reset();
     root.append((0, simulation_help_js_1.simulationHelp)('lln'));
     return [root];
@@ -5084,14 +5163,33 @@ factories["data/library.js"] = function (require, exports, module) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.libraryVisible = libraryVisible;
+exports.libraryPath = libraryPath;
+exports.libraryMetadata = libraryMetadata;
+exports.libraryFolder = libraryFolder;
 exports.loadLibraryDataset = loadLibraryDataset;
 const model_js_1 = require("./model.js");
 function libraryVisible(entry, config = {}) { return entry.visible !== false && !(entry.developmentOnly && config.showDevelopmentDatasets === false); }
+function libraryPath(entry, name) { return 'datasets/' + [...String(entry.directory || '').split('/').filter(Boolean), name].map(encodeURIComponent).join('/'); }
+function libraryMetadata(entry, meta) {
+    if (!meta || meta.id !== entry.id || !['observationTable', 'independentLists'].includes(meta.type) || !meta.variables || typeof meta.variables !== 'object' || Array.isArray(meta.variables))
+        throw Error('Invalid dataset metadata for ' + entry.name);
+    const levels = Object.create(null), settings = Object.create(null);
+    for (const [h, v] of Object.entries(meta.variables)) {
+        if (!v || typeof v !== 'object' || Array.isArray(v))
+            throw Error('Invalid variable metadata: ' + h);
+        const { measurementLevel, ...rest } = v;
+        if (measurementLevel)
+            levels[h] = measurementLevel;
+        settings[h] = rest;
+    }
+    return { ...entry, name: meta.name || entry.name, kind: meta.type === 'independentLists' ? 'lists' : 'rectangular', measurementLevels: levels, variableSettings: settings };
+}
+function libraryFolder(entry) { const parts = String(entry.directory || '').split('/').filter(Boolean); return entry.csv && entry.csv !== 'data.csv' ? parts : parts.slice(0, -1); }
 function loadLibraryDataset(entry, text) {
     const rows = (0, model_js_1.parseDelimited)(text, ',');
     const d = (0, model_js_1.createDataset)(entry.name, rows, true, entry.kind || 'rectangular');
     const levels = entry.measurementLevels ?? {}, settings = entry.variableSettings ?? {};
-    d.columns = d.columns.filter(c => !Object.hasOwn(settings, c.name) || settings[c.name]?.include !== false);
+    d.columns = d.columns.filter(c => !(entry.hiddenVariables ?? []).includes(c.name) && (!Object.hasOwn(settings, c.name) || settings[c.name]?.include !== false));
     if (!d.columns.length)
         throw Error('No included library variables.');
     for (const c of d.columns) {
@@ -6292,7 +6390,7 @@ function exactMultinomial(counts, probabilities, observed) {
 };
 
 // ===== statistics/chi-square-tests.js =====
-dependencyMaps["statistics/chi-square-tests.js"] = {"./contingency-simulation.js":"statistics/contingency-simulation.js","./contingency-permutation.js":"statistics/contingency-permutation.js","./multinomial-simulation.js":"statistics/multinomial-simulation.js","./multinomial-exact.js":"statistics/multinomial-exact.js","./exact-discrete.js":"statistics/exact-discrete.js","../math/numerical.js":"math/numerical.js"};
+dependencyMaps["statistics/chi-square-tests.js"] = {"../data/model.js":"data/model.js","./contingency-simulation.js":"statistics/contingency-simulation.js","./contingency-permutation.js":"statistics/contingency-permutation.js","./multinomial-simulation.js":"statistics/multinomial-simulation.js","./multinomial-exact.js":"statistics/multinomial-exact.js","./exact-discrete.js":"statistics/exact-discrete.js","../math/numerical.js":"math/numerical.js"};
 factories["statistics/chi-square-tests.js"] = function (require, exports, module) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -6301,6 +6399,7 @@ exports.chiSquareTest = chiSquareTest;
 exports.validChiSquareTest = validChiSquareTest;
 exports.countContingency = countContingency;
 exports.countSeparateSamples = countSeparateSamples;
+const model_js_1 = require("../data/model.js");
 const contingency_simulation_js_1 = require("./contingency-simulation.js");
 const contingency_permutation_js_1 = require("./contingency-permutation.js");
 const multinomial_simulation_js_1 = require("./multinomial-simulation.js");
@@ -6408,7 +6507,7 @@ catch {
     return false;
 } }
 // Preserve the original row identities and exclude only incomplete observations.
-function countContingency(first, second, indices) { const rowLabels = [], colLabels = [], ri = new Map(), ci = new Map(), pairs = []; let excluded = 0; for (const i of indices) {
+function countContingency(first, second, indices, firstColumn, secondColumn) { const rowLabels = [], colLabels = [], ri = new Map(), ci = new Map(), pairs = []; let excluded = 0; for (const i of indices) {
     const a = first[i], b = second[i];
     if (a == null || b == null || !String(a).trim() || !String(b).trim()) {
         excluded++;
@@ -6426,7 +6525,7 @@ function countContingency(first, second, indices) { const rowLabels = [], colLab
     if (rowLabels.length > 100 || colLabels.length > 100)
         throw Error('At most 100 categories per variable are supported.');
 } const counts = rowLabels.map(() => colLabels.map(() => 0)); for (const [i, j] of pairs)
-    counts[i][j]++; return { rowLabels, colLabels, counts, excluded }; }
+    counts[i][j]++; const rows = (0, model_js_1.orderedCategories)(rowLabels, firstColumn), cols = (0, model_js_1.orderedCategories)(colLabels, secondColumn); return { rowLabels: rows, colLabels: cols, counts: rows.map(a => cols.map(b => counts[ri.get(a)][ci.get(b)])), excluded }; }
 // Independent samples: align category counts by label, not by position.
 function countSeparateSamples(samples) {
     if (samples.length < 2 || samples.length > 100)
@@ -7662,7 +7761,7 @@ factories["core/version.js"] = function (require, exports, module) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.releaseLabel = exports.appVersion = void 0;
-exports.appVersion = '0.0.89';
+exports.appVersion = '0.0.98';
 exports.releaseLabel = 'experimental';
 
 };
@@ -7914,7 +8013,7 @@ function datasetOverview(d, ids, filter = null) {
     if (d.kind === 'lists' && filter)
         throw Error('A dataset-wide filter requires an observation table. Filter independent lists in Variable Explorer.');
     const selection = d.kind === 'rectangular' ? (0, filters_js_1.selectRows)(d, [filter]) : null;
-    const rows = cols.map(c => { const values = selection ? selection.indices.map(i => c.values[i] ?? '') : c.values.slice(); const missing = values.filter(blank).length, filled = values.filter(v => !blank(v)), scale = c.level === 'scale', s = scale ? (0, engine_js_1.summary)(values) : null, valid = scale ? s.n : filled.length, invalid = values.length - missing - valid, unique = new Set(scale ? s.nums : filled).size; return { id: c.id, name: c.name, level: c.level, storage: c.storage, unit: c.unit ?? c.units ?? '', total: values.length, missing, invalid, valid, unique, constant: valid > 0 && unique === 1, possibleId: valid >= 10 && unique === valid && c.level !== 'identifier', stats: s ? Object.fromEntries(['mean', 'sd', 'min', 'q1', 'median', 'q3', 'max'].map(k => [k, clean(s[k])])) : null, values }; });
+    const rows = cols.map(c => { const values = selection ? selection.indices.map(i => c.values[i] ?? '') : c.values.slice(); const missing = values.filter(blank).length, filled = values.filter(v => !blank(v)), scale = c.level === 'scale', s = scale ? (0, engine_js_1.summary)(values) : null, valid = scale ? s.n : filled.length, invalid = values.length - missing - valid, unique = new Set(scale ? s.nums : filled).size; return { id: c.id, name: c.name, level: c.level, ordinalOrder: (0, model_js_1.ordinalLevels)(c), storage: c.storage, unit: c.unit ?? c.units ?? '', total: values.length, missing, invalid, valid, unique, constant: valid > 0 && unique === 1, possibleId: valid >= 10 && unique === valid && c.level !== 'identifier', stats: s ? Object.fromEntries(['mean', 'sd', 'min', 'q1', 'median', 'q3', 'max'].map(k => [k, clean(s[k])])) : null, values }; });
     const total = rows.reduce((a, r) => a + r.total, 0), missing = rows.reduce((a, r) => a + r.missing, 0), invalid = rows.reduce((a, r) => a + r.invalid, 0);
     return { name: d.name, kind: d.kind, columns: d.columns.length, originalRows: selection?.total ?? null, retainedRows: selection?.included ?? null, filterExcluded: selection?.excluded ?? 0, filterIndeterminate: selection?.missing ?? 0, total, missing, invalid, rows, indices: selection?.indices ?? null };
 }
@@ -7933,7 +8032,7 @@ function duplicateRows(d, overview) { if (d.kind !== 'rectangular')
     else
         map.set(key, { index: i, count: 1 });
 } return { extra, groups, examples }; }
-function categorySummary(row) { return (0, engine_js_1.frequencies)(row.values); }
+function categorySummary(row) { return (0, engine_js_1.frequencies)(row.values, row); }
 function associationMatrix(d, overview, kind) { if (d.kind !== 'rectangular')
     throw Error('Associations need observations paired by row.'); const eligible = overview.rows.filter(r => r.level !== 'identifier' && (kind === 'numeric' ? r.level === 'scale' : kind === 'categorical' ? r.level !== 'scale' : true)); if (eligible.length > 20)
     throw Error('Select at most 20 eligible variables for a matrix.'); if (overview.indices.length * eligible.length ** 2 > 5000000)
@@ -7980,7 +8079,7 @@ function validDatasetReport(r) {
 };
 
 // ===== statistics/graphs.js =====
-dependencyMaps["statistics/graphs.js"] = {"./general-qq.js":"statistics/general-qq.js","../graphics/appearance.js":"graphics/appearance.js","./diagnostic-graphs.js":"statistics/diagnostic-graphs.js","../math/numerical.js":"math/numerical.js","./engine.js":"statistics/engine.js"};
+dependencyMaps["statistics/graphs.js"] = {"../data/model.js":"data/model.js","./general-qq.js":"statistics/general-qq.js","../graphics/appearance.js":"graphics/appearance.js","./diagnostic-graphs.js":"statistics/diagnostic-graphs.js","../math/numerical.js":"math/numerical.js","./engine.js":"statistics/engine.js"};
 factories["statistics/graphs.js"] = function (require, exports, module) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -7994,6 +8093,7 @@ exports.dotCounts = dotCounts;
 exports.boxSummary = boxSummary;
 exports.graphModel = graphModel;
 exports.normalityModel = normalityModel;
+const model_js_1 = require("../data/model.js");
 const general_qq_js_1 = require("./general-qq.js");
 const appearance_js_1 = require("../graphics/appearance.js");
 const diagnostic_graphs_js_1 = require("./diagnostic-graphs.js");
@@ -8014,7 +8114,7 @@ function categoryGraphModel({ kind, samples, settings: o }) { if (!['shared', 'p
     throw Error('Select nonmissing categorical observations.'); total += g.values.length; if (total > 100000)
     throw Error('Use at most 100,000 valid observations.'); const map = new Map(); for (const v of g.values)
     map.set(v, (map.get(v) || 0) + 1); const cats = [...map].map(([value, count]) => ({ value, count })); if (cats.length > 30)
-    throw Error('Use at most 30 categories per plot.'); cats.sort((a, b) => (kind === 'pareto' ? b.count - a.count : 0) || a.value.localeCompare(b.value, undefined, { numeric: true })); let cum = 0; return { label: g.label, n: g.values.length, excluded: g.excluded, cats: cats.map(c => ({ ...c, relative: c.count / g.values.length, cumulative: (cum += c.count) / g.values.length })) }; }); const categories = [...new Set(rows.flatMap(r => r.cats.map(c => c.value)))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })); if (kind === 'bar' && categories.length > 30)
+    throw Error('Use at most 30 categories per plot.'); const order = Array.isArray(g.ordinalOrder) ? g.ordinalOrder : []; const ordered = (0, model_js_1.orderedCategories)(cats.map(c => c.value), { level: 'ordinal', ordinalOrder: order }, (a, b) => a.localeCompare(b, undefined, { numeric: true })); const ranks = new Map(ordered.map((v, i) => [v, i])); cats.sort((a, b) => (kind === 'pareto' ? b.count - a.count : 0) || ranks.get(a.value) - ranks.get(b.value)); let cum = 0; return { label: g.label, n: g.values.length, excluded: g.excluded, cats: cats.map(c => ({ ...c, relative: c.count / g.values.length, cumulative: (cum += c.count) / g.values.length })) }; }); const orders = samples.map(g => Array.isArray(g.ordinalOrder) ? g.ordinalOrder : []), common = orders[0].length && orders.every(x => JSON.stringify(x) === JSON.stringify(orders[0])) ? orders[0] : []; const categories = (0, model_js_1.orderedCategories)(rows.flatMap(r => r.cats.map(c => c.value)), { level: 'ordinal', ordinalOrder: common }, (a, b) => a.localeCompare(b, undefined, { numeric: true })); if (kind === 'bar' && categories.length > 30)
     throw Error('Use at most 30 distinct categories across bar charts.'); return { kind, settings: o, rows, categories }; }
 function stemSummary(values, unit = 1) { if (!finite(unit) || unit <= 0 || Math.abs(Math.log10(unit) - Math.round(Math.log10(unit))) > 1e-10)
     throw Error('Leaf unit must be a positive power of 10, such as 0.1, 1 or 10.'); if (values.length > 1000)
@@ -8567,7 +8667,7 @@ function nameFor(d, name) { name = String(name ?? '').trim(); if (!name)
 function source(d, id) { const c = d.columns.find(c => c.id === id); if (!c)
     throw Error('Select a source variable.'); return c; }
 function categoryLevels(d, id) { const c = source(d, id); if (!['nominal', 'ordinal'].includes(c.level))
-    throw Error('Select a categorical variable.'); return [...new Set(c.values.filter(v => v.trim() !== ''))].sort(); }
+    throw Error('Select a categorical variable.'); return (0, model_js_1.orderedCategories)(c.values.filter(v => v.trim() !== ''), c, (a, b) => a < b ? -1 : a > b ? 1 : 0); }
 function prepareDerived(d, o) {
     const name = nameFor(d, o.name), c = source(d, o.columnId);
     let values, level = 'nominal', description, parameters;
@@ -8626,7 +8726,7 @@ function sampledDataset(d, o, rng = Math.random) { const p = prepareSample(d, o)
 function prepareShuffle(d, { name, columnId, seed }) { name = nameFor(d, name); const c = source(d, columnId); if (c.level === 'identifier')
     throw Error('Choose a measurement or category variable, not an identifier.'); if (c.values.length < 2)
     throw Error('At least two positions are required.'); const rng = (0, generate_js_1.seededRandom)(seed), values = sampleIndices(Array.from({ length: c.values.length }, (_, i) => i), c.values.length, rng).map(i => c.values[i]); return { name, c, values, seed }; }
-function addShuffle(d, options) { const p = prepareShuffle(d, options), c = p.c; d.columns.push({ id: (0, model_js_1.uid)(), name: p.name, values: p.values, level: c.level, storage: c.storage, ...(c.units ? { units: c.units } : {}), provenance: { method: 'shuffle', description: 'Randomly shuffled copy of ' + c.name, sourceDataset: d.id, sourceName: d.name, sourceRevision: d.revision, columns: [{ id: c.id, name: c.name, alias: (0, range_js_1.columnLabel)(d.columns.indexOf(c)) }], seed: p.seed, algorithm: 'mulberry32-fisher-yates-v1' } }); d.revision++; return p; }
+function addShuffle(d, options) { const p = prepareShuffle(d, options), c = p.c; d.columns.push({ id: (0, model_js_1.uid)(), name: p.name, values: p.values, level: c.level, storage: c.storage, ...(c.units ? { units: c.units } : {}), ...((0, model_js_1.ordinalLevels)(c).length ? { ordinalOrder: (0, model_js_1.ordinalLevels)(c) } : {}), provenance: { method: 'shuffle', description: 'Randomly shuffled copy of ' + c.name, sourceDataset: d.id, sourceName: d.name, sourceRevision: d.revision, columns: [{ id: c.id, name: c.name, alias: (0, range_js_1.columnLabel)(d.columns.indexOf(c)) }], seed: p.seed, algorithm: 'mulberry32-fisher-yates-v1' } }); d.revision++; return p; }
 
 };
 
@@ -9102,21 +9202,31 @@ factories["core/profile.js"] = function (require, exports, module) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.applyProfile = applyProfile;
 exports.validateProfile = validateProfile;
+exports.mergeProfiles = mergeProfiles;
 // Profiles are deployment preferences, not access controls. Unknown settings survive editing.
 function applyProfile(features, p, config) { const order = Array.isArray(p.featureOrder) ? p.featureOrder : [], rank = new Map(order.map((id, i) => [id, i])); return features.map((f, i) => ({ ...f, prominence: (config.showSimulateMenu === false && f.menu === 'Simulate' || config.showResultsWorkspace === false && f.id.startsWith('results.') || config.showBootstrapIntervals === false && f.id === 'interval.multiple') ? 'hidden' : ['primary', 'additional', 'hidden'].includes(p.features?.[f.id]) ? p.features[f.id] : f.prominence, _order: rank.has(f.id) ? rank.get(f.id) : order.length + i })).sort((a, b) => a._order - b._order).map(({ _order, ...f }) => f); }
 function validateProfile(p) { if (!p || typeof p !== 'object' || Array.isArray(p))
     throw Error('Expected a JSON object.'); for (const k of ['showResultsWorkspace', 'showSaveResultButtons', 'showDevelopmentDatasets', 'showBootstrapIntervals', 'showSimulateMenu'])
     if (k in p && typeof p[k] !== 'boolean')
-        throw Error(k + ' must be true or false.'); for (const k of ['dataTools', 'help', 'hypothesisTests', 'features'])
+        throw Error(k + ' must be true or false.'); for (const k of ['dataTools', 'help', 'hypothesisTests', 'exploration', 'features'])
     if (k in p && (!p[k] || typeof p[k] !== 'object' || Array.isArray(p[k])))
-        throw Error(k + ' must be an object.'); for (const [k, v] of Object.entries(p.features || {}))
+        throw Error(k + ' must be an object.'); for (const [k, v] of Object.entries(p.exploration || {}))
+    if (['categoricalMatrix', 'mixedMatrix', 'cramersV', 'etaSquared', 'rocAuc', 'strengthBenchmarks', 'showAdvancedSummary', 'showVariableFilterControls'].includes(k) && typeof v !== 'boolean')
+        throw Error(k + ' must be true or false.'); for (const [k, v] of Object.entries(p.features || {}))
     if (!['primary', 'additional', 'hidden'].includes(v))
         throw Error('Invalid prominence for ' + k); if ('featureOrder' in p && (!Array.isArray(p.featureOrder) || p.featureOrder.some(x => typeof x !== 'string') || new Set(p.featureOrder).size !== p.featureOrder.length))
     throw Error('featureOrder must contain unique feature IDs.'); if ('decimalPlaces' in p && (!Number.isInteger(p.decimalPlaces) || p.decimalPlaces < 1 || p.decimalPlaces > 10))
     throw Error('Decimal places must be 1–10.'); if ('pageSize' in p && (!Number.isInteger(p.pageSize) || p.pageSize < 10 || p.pageSize > 200))
     throw Error('Page size must be 10–200.'); for (const k of ['confidenceLevel', 'significanceLevel'])
     if (k in p && !(typeof p[k] === 'number' && p[k] > 0 && p[k] < 1))
-        throw Error(k + ' must be between 0 and 1.'); return p; }
+        throw Error(k + ' must be between 0 and 1.'); for (const k of ["explorerVariableThreshold", "explorerRelationshipThreshold", "explorerPairThreshold"])
+    if (k in p && (!Number.isInteger(p[k]) || p[k] < 0 || p[k] > 100))
+        throw Error(k + " must be an integer from 0 to 100."); return p; }
+// Merge explicit older profile preferences over the current release profile.
+function mergeProfiles(current, previous) { validateProfile(current); validateProfile(previous); const merged = { ...current, ...previous }; for (const k of ['dataTools', 'help', 'hypothesisTests', 'exploration', 'features'])
+    if (current[k] || previous[k])
+        merged[k] = { ...current[k], ...previous[k] }; if (current.featureOrder || previous.featureOrder)
+    merged.featureOrder = [...new Set([...(previous.featureOrder || []), ...(current.featureOrder || [])])]; return validateProfile(merged); }
 
 };
 
@@ -9198,6 +9308,13 @@ exports.fallbackFeatures = [
         "prominence": "primary"
     },
     {
+        "id": "explore.dataset",
+        "title": "Dataset Explorer",
+        "menu": "Explore",
+        "status": "implemented",
+        "prominence": "primary"
+    },
+    {
         "id": "explore.variable",
         "title": "Variable Explorer",
         "menu": "Explore",
@@ -9206,7 +9323,7 @@ exports.fallbackFeatures = [
     },
     {
         "id": "explore.relationship",
-        "title": "Relationship Explorer",
+        "title": "Response Explorer",
         "menu": "Explore",
         "status": "implemented",
         "prominence": "primary"
@@ -9221,13 +9338,6 @@ exports.fallbackFeatures = [
     {
         "id": "explore.randomness",
         "title": "Assess Randomness",
-        "menu": "Explore",
-        "status": "implemented",
-        "prominence": "primary"
-    },
-    {
-        "id": "explore.dataset",
-        "title": "Dataset Explorer",
         "menu": "Explore",
         "status": "implemented",
         "prominence": "primary"
@@ -9311,7 +9421,7 @@ exports.fallbackFeatures = [
     },
     {
         "id": "graph.qq",
-        "title": "Normal quantile (Q\u2013Q) plot",
+        "title": "Normal quantile (Q–Q) plot",
         "menu": "Graphs",
         "status": "implemented",
         "prominence": "primary"
@@ -9507,7 +9617,7 @@ exports.fallbackFeatures = [
     },
     {
         "id": "test.proportion.paired.mcnemar",
-        "title": "McNemar\u2019s test",
+        "title": "McNemar’s test",
         "menu": "Tests",
         "status": "implemented",
         "prominence": "primary"
@@ -9563,7 +9673,7 @@ exports.fallbackFeatures = [
     },
     {
         "id": "test.mean.two.welch",
-        "title": "Welch\u2019s t-test",
+        "title": "Welch’s t-test",
         "menu": "Tests",
         "status": "implemented",
         "prominence": "primary"
@@ -9591,7 +9701,7 @@ exports.fallbackFeatures = [
     },
     {
         "id": "test.median.two.ranksum",
-        "title": "Mann\u2013Whitney (Wilcoxon rank-sum) test",
+        "title": "Mann–Whitney (Wilcoxon rank-sum) test",
         "menu": "Tests",
         "status": "implemented",
         "prominence": "primary"
@@ -9668,7 +9778,7 @@ exports.fallbackFeatures = [
     },
     {
         "id": "test.contingency.fisher",
-        "title": "Fisher\u2019s exact test",
+        "title": "Fisher’s exact test",
         "menu": "Tests",
         "status": "implemented",
         "prominence": "primary"
@@ -9752,7 +9862,7 @@ exports.fallbackFeatures = [
     },
     {
         "id": "test.anova.kruskal",
-        "title": "Kruskal\u2013Wallis test",
+        "title": "Kruskal–Wallis test",
         "menu": "Tests",
         "status": "implemented",
         "prominence": "primary"
@@ -9857,21 +9967,21 @@ exports.fallbackFeatures = [
     },
     {
         "id": "test.normality.shapiro",
-        "title": "Shapiro\u2013Wilk normality test",
+        "title": "Shapiro–Wilk normality test",
         "menu": "Tests",
         "status": "implemented",
         "prominence": "primary"
     },
     {
         "id": "test.normality.anderson",
-        "title": "Anderson\u2013Darling normality test",
+        "title": "Anderson–Darling normality test",
         "menu": "Tests",
         "status": "implemented",
         "prominence": "primary"
     },
     {
         "id": "test.normality.dagostino",
-        "title": "D\u2019Agostino\u2013Pearson normality test",
+        "title": "D’Agostino–Pearson normality test",
         "menu": "Tests",
         "status": "implemented",
         "prominence": "primary"
@@ -9899,14 +10009,14 @@ exports.fallbackFeatures = [
     },
     {
         "id": "test.spread.brown",
-        "title": "Brown\u2013Forsythe test",
+        "title": "Brown–Forsythe test",
         "menu": "Tests",
         "status": "implemented",
         "prominence": "primary"
     },
     {
         "id": "test.spread.fligner",
-        "title": "Fligner\u2013Killeen test",
+        "title": "Fligner–Killeen test",
         "menu": "Tests",
         "status": "implemented",
         "prominence": "primary"
@@ -9983,11 +10093,20 @@ async function loadConfig() {
         profile = 'elementary';
     }
     const p = await read('config/profiles/' + profile + '.json', {}, x => { (0, profile_js_1.validateProfile)(x); return true; });
-    const config = { showResultsWorkspace: true, showSaveResultButtons: true, showBootstrapIntervals: true, showSimulateMenu: true, ...defaults, ...p, dataTools: { compute: true, filter: true, ...defaults.dataTools, ...p.dataTools }, hypothesisTests: { showEffectSizes: true, showAssumptionChecks: true, showMethodComparisons: true, ...defaults.hypothesisTests, ...p.hypothesisTests }, help: { showInfoIcons: true, enableHoverHelp: true, ...defaults.help, ...p.help } };
+    const config = { showResultsWorkspace: true, showSaveResultButtons: true, showBootstrapIntervals: true, showSimulateMenu: true, ...defaults, ...p, dataTools: { compute: true, filter: true, ...defaults.dataTools, ...p.dataTools }, hypothesisTests: { showEffectSizes: true, showAssumptionChecks: true, showMethodComparisons: true, ...defaults.hypothesisTests, ...p.hypothesisTests }, exploration: { categoricalMatrix: true, mixedMatrix: true, cramersV: true, etaSquared: true, rocAuc: true, strengthBenchmarks: true, showAdvancedSummary: true, showVariableFilterControls: true, ...defaults.exploration, ...p.exploration }, help: { showInfoIcons: true, enableHoverHelp: true, ...defaults.help, ...p.help } };
     if (!Number.isInteger(config.pageSize) || config.pageSize < 10 || config.pageSize > 200)
         config.pageSize = 50;
     if (!Number.isInteger(config.decimalPlaces) || config.decimalPlaces < 1 || config.decimalPlaces > 10)
         config.decimalPlaces = 4;
+    for (const [k, v] of [['confidenceLevel', .95], ['significanceLevel', .05]])
+        if (!(typeof config[k] === 'number' && config[k] > 0 && config[k] < 1)) {
+            if (config[k] !== undefined)
+                warnings.push(k + ': invalid; using ' + v);
+            config[k] = v;
+        }
+    for (const k of ["explorerVariableThreshold", "explorerRelationshipThreshold", "explorerPairThreshold"])
+        if (!Number.isInteger(config[k]) || config[k] < 0 || config[k] > 100)
+            config[k] = 8;
     return { config, menus, features: (0, profile_js_1.applyProfile)(features, p, config), profile, warnings };
 }
 
@@ -10080,30 +10199,92 @@ catch (e) {
 }
 let state = { datasets: [], active: null, results: [] };
 const storageKey = 'statistics-workbench-0.0.1';
+let rejectedRecovery = null, recoveryReadError = '', lastRecoveryRaw = null, recoveryConflict = false;
 try {
-    const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
-    if (saved && Array.isArray(saved.datasets) && Array.isArray(saved.results) && saved.datasets.every(d => d && Array.isArray(d.columns) && d.columns.every(c => Array.isArray(c.values)) && Array.isArray(d.rowIds)))
-        state = saved;
+    const raw = localStorage.getItem(storageKey);
+    lastRecoveryRaw = raw;
+    if (raw !== null) {
+        try {
+            const candidate = (0, project_js_1.validateState)(JSON.parse(raw));
+            if (candidate.populations !== undefined)
+                candidate.populations = (0, populations_js_1.validatePopulationLibrary)(candidate.populations);
+            state = candidate;
+        }
+        catch (e) {
+            rejectedRecovery = raw;
+            recoveryReadError = 'Saved workspace could not be validated: ' + e.message;
+        }
+    }
 }
 catch (e) {
-    warnings.push('Local recovery could not be read.');
-}
-try {
-    if (state.populations !== undefined)
-        state.populations = (0, populations_js_1.validatePopulationLibrary)(state.populations);
-}
-catch (e) {
-    delete state.populations;
-    warnings.push('Saved population library could not be read: ' + e.message);
+    recoveryReadError = 'Local recovery could not be read: ' + e.message;
 }
 let workspace = 'data', dataMode = 'grid', page = 0, selection = { c: 0, r: 0 }, history = (0, history_js_1.dataHistory)(), analysisId = null, calculatorId = null;
 const notice = (0, notice_js_1.noticeController)($('notice'));
 const toolPanes = new Map(), relatedStack = [];
 let refreshAnalysis = null, lastDataFingerprint = JSON.stringify(state.datasets.map(d => [d.id, d.revision]));
-const comparisonSelection = new Set();
+const comparisonSelection = new Set(), comparisonInitialized = new Set();
 const comparisonFilters = new Map(), comparisonSubsets = new Map();
 const comparisonExpanded = new Map();
 let comparisonAxis = 'shared', comparisonFrequency = 'relative', comparisonBoxType = 'standard';
+const recoveryBanner = $('recovery-status');
+function recoveryStatus(message, blocked = false) { recoveryBanner.hidden = !message; recoveryBanner.replaceChildren(); if (!message)
+    return; recoveryBanner.append((0, dom_js_1.el)('p', {}, message)); if (blocked)
+    recoveryBanner.append((0, dom_js_1.el)('div', { class: 'toolbar' }, (0, dom_js_1.button)('Download saved recovery data', () => { try {
+        const raw = localStorage.getItem(storageKey);
+        if (raw === null) {
+            notice('There is no saved recovery data to download.');
+            return;
+        }
+        (0, dom_js_1.download)('statistics-recovery-raw.json', raw, 'application/json');
+    }
+    catch (e) {
+        notice(e.message);
+    } }), (0, dom_js_1.button)('Download current project backup', () => saveProject()), (0, dom_js_1.button)('Replace saved recovery data', () => { try {
+        const observed = localStorage.getItem(storageKey);
+        if (!confirm('Replace the saved recovery data with the current workspace? Download both copies first if you need them.'))
+            return;
+        if (localStorage.getItem(storageKey) !== observed) {
+            recoveryConflict = true;
+            persistRecovery();
+            return;
+        }
+        lastRecoveryRaw = observed;
+        rejectedRecovery = null;
+        recoveryConflict = false;
+        persistRecovery();
+    }
+    catch (e) {
+        notice(e.message);
+    } }))); }
+function persistRecovery() { try {
+    if (localStorage.getItem(storageKey) !== lastRecoveryRaw)
+        recoveryConflict = true;
+}
+catch (e) {
+    recoveryStatus('Local recovery could not be read. Automatic saving is paused. Export a project backup.');
+    return;
+} if (recoveryConflict) {
+    recoveryStatus('Saved recovery data changed in another browser tab or window. Automatic saving is paused to protect both workspaces. Download a current project backup or explicitly replace the saved recovery data.', true);
+    return;
+} if (rejectedRecovery !== null) {
+    recoveryStatus(recoveryReadError + ' Automatic saving is paused. Download the original data or explicitly replace it.', true);
+    return;
+} try {
+    const raw = JSON.stringify(state);
+    localStorage.setItem(storageKey, raw);
+    lastRecoveryRaw = raw;
+    recoveryStatus('');
+}
+catch (e) {
+    recoveryStatus('Local recovery could not be saved. Your workspace remains open, but changes may be lost when you close this page. Export a project backup.');
+} }
+if (recoveryReadError)
+    recoveryStatus(recoveryReadError + (rejectedRecovery !== null ? ' Automatic saving is paused. Download the original data or explicitly replace it.' : ' Export important work as a project backup.'), rejectedRecovery !== null);
+window.addEventListener('storage', event => { if ((event.key === storageKey || event.key === null) && event.newValue !== lastRecoveryRaw) {
+    recoveryConflict = true;
+    persistRecovery();
+} });
 function save() { const ub = $('undo-data'), rb = $('redo-data'); if (ub)
     ub.disabled = !history.canUndo; if (rb)
     rb.disabled = !history.canRedo; const fingerprint = JSON.stringify(state.datasets.map(d => [d.id, d.revision])); if (fingerprint !== lastDataFingerprint) {
@@ -10113,12 +10294,7 @@ function save() { const ub = $('undo-data'), rb = $('redo-data'); if (ub)
             pane.refresh();
     if (refreshAnalysis)
         refreshAnalysis();
-} try {
-    localStorage.setItem(storageKey, JSON.stringify(state));
-}
-catch (e) {
-    notice('Local recovery unavailable or full. Export important data before closing.');
-} }
+} persistRecovery(); }
 const populationContext = { uid: model_js_1.uid, list: () => state.populations ?? [], nextName(base = 'Custom Population') { const names = new Set((state.populations ?? []).map(p => p.name)); if (base !== 'Custom Population' && !names.has(base))
         return base; let i = 1; while (names.has(base + ' ' + i))
         i++; return base + ' ' + i; }, replace(items) { state.populations = (0, populations_js_1.validatePopulationLibrary)(items); save(); }, put(p) { const a = state.populations ?? [], i = a.findIndex(x => x.id === p.id), next = a.slice(); if (i < 0)
@@ -10222,9 +10398,9 @@ $('help-dialog').addEventListener('click', e => { if (e.target === $('help-dialo
 window.addEventListener('resize', renderWorkspaces);
 $('profile-label').textContent = profile + ' profile';
 function clearAll() { if (!state.datasets.length)
-    return; destructive('Clear all open data? Saved results will remain as detached snapshots.', () => { state.datasets = []; state.active = null; }); }
-function newProject() { if ((state.datasets.length || state.results.length || state.populations?.length) && !confirm('Start a new project? All open data, results and saved populations will be cleared.'))
-    return; $('analysis').firstElementChild?.pauseSimulation?.(); (0, method_comparisons_js_1.clearRandomizedComparisons)(); refreshAnalysis = null; receiveDiscrete = null; transferDiscrete = null; toolPanes.clear(); relatedStack.length = 0; comparisonSelection.clear(); comparisonExpanded.clear(); comparisonFilters.clear(); comparisonSubsets.clear(); state = { datasets: [], active: null, results: [], nextUntitled: state.nextUntitled }; history.clear(); resetGrid(); save(); $('analysis').replaceChildren(welcome()); analysisId = null; calculatorId = null; $('calculator').replaceChildren(); renderData(); renderResults(); show('data'); }
+    return; destructive('Clear all open datasets? Saved results and custom populations remain. Use Undo data change if available, or export a project backup before clearing.', () => { state.datasets = []; state.active = null; }); }
+function newProject() { if ((state.datasets.length || state.results.length || state.populations?.length) && !confirm('Start a new project? All open data, results and saved populations will be cleared. This cannot be undone. Save a project backup first if you need to keep your work.'))
+    return; $('analysis').firstElementChild?.pauseSimulation?.(); (0, method_comparisons_js_1.clearRandomizedComparisons)(); refreshAnalysis = null; receiveDiscrete = null; transferDiscrete = null; toolPanes.clear(); relatedStack.length = 0; comparisonSelection.clear(); comparisonInitialized.clear(); comparisonExpanded.clear(); comparisonFilters.clear(); comparisonSubsets.clear(); state = { datasets: [], active: null, results: [], nextUntitled: state.nextUntitled }; history.clear(); resetGrid(); save(); $('analysis').replaceChildren(welcome()); analysisId = null; calculatorId = null; $('calculator').replaceChildren(); renderData(); renderResults(); show('data'); }
 function addDataset(kind) { checkpoint(); const d = (0, model_js_1.emptyDataset)(kind); d.name = (0, model_js_1.nextUntitledName)(state); (0, model_js_1.importDataset)(state, d, 'new'); resetGrid(); save(); renderData(); }
 function renderData(focusTarget = null) {
     updateMenuMarks();
@@ -10261,12 +10437,22 @@ function renderData(focusTarget = null) {
     transformMenu.append(transformItems);
     function transformButton(label, fn) { const b = (0, dom_js_1.button)(label, () => { transformMenu.open = false; fn(); }); transformItems.append(b); return b; }
     function transformGroup(label) { transformItems.append((0, dom_js_1.el)('div', { class: 'edit-group' }, label)); }
-    const toolbar = (0, dom_js_1.el)('div', { class: 'toolbar' }, (0, dom_js_1.button)('Library', () => openFeature('data.library')), addKind, help('dataset', 'Dataset structure'), (0, dom_js_1.button)('New dataset', () => addDataset(addKind.value)), (0, dom_js_1.button)('Import / paste', () => openFeature('file.import')), editMenu, ...(d ? [transformMenu] : []));
+    const toolbar = (0, dom_js_1.el)('div', { class: 'toolbar' }, ...(available('data.library') ? [(0, dom_js_1.button)('Library', () => openFeature('data.library'))] : []), addKind, help('dataset', 'Dataset structure'), (0, dom_js_1.button)('New dataset', () => addDataset(addKind.value)), ...(available('file.import') ? [(0, dom_js_1.button)('Import / paste', () => openFeature('file.import'))] : []), ...(available('data.generate') ? [(0, dom_js_1.button)('Generate Data', () => openFeature('data.generate'))] : []), editMenu, ...(d ? [transformMenu] : []));
     editGroup('Datasets');
-    editButton('Clear all data', clearAll);
+    if (available('data.clear'))
+        editButton('Clear all data', clearAll);
     const p = (0, dom_js_1.panel)('Data workspace', toolbar, tabs);
+    p.append(details('Data and project help', (0, dom_js_1.el)('p', {}, 'Observation tables keep values in each row together. Independent lists contain separate, unrelated lists.'), (0, dom_js_1.el)('p', {}, 'Edit changes stored data; Transform can add a new variable or create a new dataset. Analysis filters temporarily restrict a calculation without changing data.'), (0, dom_js_1.el)('p', {}, 'Use File → Save project backup to preserve all open datasets, saved results and custom populations. Export active data (CSV) saves only the selected dataset values and headers. Automatic recovery is local to this browser and is not a replacement for a backup.')));
+    p.classList.add('data-workspace-panel');
+    if (d) {
+        tabs.setAttribute('aria-label', 'Open datasets');
+        for (const [i, b] of [...tabs.children].entries()) {
+            b.setAttribute('aria-pressed', String(state.datasets[i].id === state.active));
+            b.title = state.datasets[i].name;
+        }
+    }
     if (!d) {
-        appendDefined(p, (0, dom_js_1.el)('p', { class: 'empty' }, 'No open datasets. Create a dataset, import CSV or paste data, or load an illustrative dataset from the library.'));
+        appendDefined(p, (0, dom_js_1.el)('p', { class: 'empty' }, 'No open datasets. Load a dataset from the library, create one for manual entry, import or paste data, or generate simulated data.'));
         target.replaceChildren(p);
         return;
     }
@@ -10284,7 +10470,7 @@ function renderData(focusTarget = null) {
     }
     catch (e) {
         notice(e.message);
-    } } dlg.append((0, dom_js_1.el)('div', { class: 'toolbar' }, (0, dom_js_1.button)('Convert existing dataset', () => apply(false), 'primary'), (0, dom_js_1.button)('Create converted copy', () => apply(true)), (0, dom_js_1.button)('Cancel', () => { dlg.close(); dlg.remove(); }))); document.body.append(dlg); dlg.showModal(); });
+    } } dlg.append((0, dom_js_1.el)('div', { class: 'toolbar' }, (0, dom_js_1.button)('Convert existing dataset', () => apply(false), 'primary'), (0, dom_js_1.button)('Create converted copy', () => apply(true)), (0, dom_js_1.button)('Cancel', () => { dlg.close(); dlg.remove(); }))); dlg.addEventListener('close', () => dlg.remove()); document.body.append(dlg); dlg.showModal(); });
     editButton('Rename dataset', () => { const name = (0, dom_js_1.el)('input', { value: d.name }); const dialog = (0, dom_js_1.el)('dialog', {}, (0, dom_js_1.el)('h2', {}, 'Rename dataset'), field('Dataset name', name)); function close() { dialog.close(); dialog.remove(); } function rename() { const next = name.value.trim(); if (!next) {
         name.focus();
         return;
@@ -10341,7 +10527,10 @@ function renderData(focusTarget = null) {
         const sub = d.metadata.subset;
         appendDefined(p, (0, dom_js_1.el)('details', { class: 'data-provenance' }, (0, dom_js_1.el)('summary', {}, 'Filtered subset: ' + sub.included + ' of ' + sub.originalRows + ' original ' + (sub.unit ?? 'rows')), (0, dom_js_1.el)('p', {}, sub.condition + ' • Source: ' + sub.sourceName + ' (revision ' + sub.sourceRevision + '). Snapshot at creation; later edits do not update the source or filter.')));
     }
-    appendDefined(p, (0, dom_js_1.el)('div', { class: 'toolbar' }, term(d.kind === 'lists' ? 'Independent lists' : 'Observation table', 'dataset'), (0, dom_js_1.el)('span', { class: 'muted' }, `${(0, model_js_1.rowCount)(d)} rows • ${d.columns.length} variables`), (0, dom_js_1.button)('Close dataset', () => destructive('Close this dataset? Existing results remain detached.', () => { state.datasets = state.datasets.filter(x => x !== d); state.active = state.datasets[0]?.id || null; }))), (0, dom_js_1.el)('div', { class: 'toolbar' }, (0, dom_js_1.button)('Data View', () => { dataMode = 'grid'; renderData(); }, dataMode === 'grid' ? 'active' : ''), (0, dom_js_1.button)('Variable View', () => { dataMode = 'variables'; renderData(); }, dataMode === 'variables' ? 'active' : '')));
+    const dimensions = (0, dom_js_1.el)('span', { class: 'muted' });
+    function updateDimensions() { dimensions.textContent = `${d.name} • ${(0, model_js_1.rowCount)(d)} ${d.kind === 'lists' ? 'stored positions (longest list)' : 'observations (rows)'} • ${d.columns.length} variables`; }
+    updateDimensions();
+    appendDefined(p, (0, dom_js_1.el)('div', { class: 'toolbar' }, term(d.kind === 'lists' ? 'Independent lists' : 'Observation table', 'dataset'), dimensions, (0, dom_js_1.button)('Close dataset', () => destructive('Close this dataset and remove its data from the workspace? Saved results remain as snapshots. Use Undo data change to recover it if the undo history has room, or export a project backup before closing.', () => { state.datasets = state.datasets.filter(x => x !== d); state.active = state.datasets[0]?.id || null; }))), (0, dom_js_1.el)('div', { class: 'toolbar' }, (0, dom_js_1.button)('Data View', () => { dataMode = 'grid'; renderData(); }, dataMode === 'grid' ? 'active' : ''), ...(available('data.variables') ? [(0, dom_js_1.button)('Variable View', () => { dataMode = 'variables'; renderData(); }, dataMode === 'variables' ? 'active' : '')] : [])));
     if (dataMode === 'variables') {
         const annotated = d.columns.filter(c => c.librarySettings || c.description || c.units);
         if (annotated.length)
@@ -10349,7 +10538,7 @@ function renderData(focusTarget = null) {
         const derived = d.columns.filter(c => typeof c.provenance?.description === 'string' && Array.isArray(c.provenance.columns) && c.provenance.columns.every(x => x && typeof x.alias === 'string' && typeof x.name === 'string'));
         if (derived.length)
             appendDefined(p, details('Computed variable provenance', ...derived.map(c => (0, dom_js_1.el)('p', {}, c.name + ': ' + c.provenance.description + '; source ' + c.provenance.sourceName + ' (revision ' + c.provenance.sourceRevision + '); ' + c.provenance.columns.map(x => x.alias + ' = ' + x.name).join(', ') + (c.units ? '; units: ' + c.units : '') + '. Snapshot; not a live formula.'))));
-        appendDefined(p, (0, dom_js_1.table)(['Variable', term('Measurement level', 'level'), 'Storage suggestion', 'Sort'], d.columns.map((c, i) => { const n = (0, dom_js_1.el)('input', { value: c.name, ariaLabel: 'Variable name', onchange: () => { checkpoint(); c.name = n.value.trim() || 'Variable ' + (i + 1); d.revision++; save(); renderData(); } }); const level = (0, dom_js_1.select)([['scale', 'Quantitative'], ['nominal', 'Nominal'], ['ordinal', 'Ordinal'], ['identifier', 'Identifier']], c.level); level.setAttribute('aria-label', 'Measurement level for ' + c.name); level.onchange = () => { checkpoint(); c.level = level.value; d.revision++; save(); }; return [n, level, c.storage, (0, dom_js_1.button)('Ascending', () => { checkpoint(); (0, model_js_1.sortColumn)(d, i); save(); renderData(); })]; })));
+        appendDefined(p, (0, dom_js_1.el)('p', { class: 'muted' }, d.kind === 'rectangular' ? 'Sorting by a variable rearranges whole rows, keeping observations paired.' : 'Sorting a variable rearranges only that independent list.'), (0, dom_js_1.table)(['Variable', term('Measurement level', 'level'), 'Units', 'Information', 'Sort'], d.columns.map((c, i) => { const n = (0, dom_js_1.el)('input', { value: c.name, ariaLabel: 'Variable name', onchange: () => { checkpoint(); c.name = n.value.trim() || 'Variable ' + (i + 1); d.revision++; save(); renderData(); } }); const level = (0, dom_js_1.select)([['scale', 'Quantitative'], ['nominal', 'Nominal'], ['ordinal', 'Ordinal'], ['identifier', 'Identifier']], c.level); level.setAttribute('aria-label', 'Measurement level for ' + c.name); level.onchange = () => { checkpoint(); c.level = level.value; d.revision++; save(); }; const info = details('Details', (0, dom_js_1.el)('p', {}, c.description || 'No description supplied.'), (0, dom_js_1.el)('p', { class: 'muted' }, 'Storage suggestion: ' + c.storage + '; ' + c.values.length + ' stored positions.'), ...(c.librarySettings ? [(0, dom_js_1.el)('p', { class: 'muted' }, 'See Library variable information for original headers, missing codes and category labels.')] : [])); info.classList.add('workspace-variable-info'); return [n, level, c.units || '—', info, (0, dom_js_1.button)('Ascending', () => { checkpoint(); (0, model_js_1.sortColumn)(d, i); save(); renderData(); })]; })));
     }
     else {
         const grid = (0, dom_js_1.el)('table', { class: 'sheet' });
@@ -10550,6 +10739,8 @@ function renderData(focusTarget = null) {
                 } input.value = value; if (old !== value) {
                     checkpoint();
                     (0, model_js_1.edit)(d, c, r, value);
+                    updateDimensions();
+                    updatePageLabel();
                     save();
                 } }
                 bindGridCell(input, c, r, commit);
@@ -10656,10 +10847,13 @@ function renderData(focusTarget = null) {
         rangeInput.onchange = refreshEditButtons;
         editMenu.addEventListener('toggle', refreshEditButtons);
         refreshEditButtons();
-        appendDefined(p, (0, dom_js_1.el)('div', { class: 'toolbar' }, (0, dom_js_1.button)('Previous page', () => { page = Math.max(0, page - 1); renderData(); }), (0, dom_js_1.el)('span', {}, `Rows ${start + 1}–${end} of ${total}`), (0, dom_js_1.button)('Next page', () => { if (end < total) {
+        const previous = (0, dom_js_1.button)('Previous page', () => { page = Math.max(0, page - 1); renderData(); }), next = (0, dom_js_1.button)('Next page', () => { if ((page + 1) * config.pageSize < Math.max((0, model_js_1.rowCount)(d) + 1, 8)) {
             page++;
             renderData();
-        } })), (0, dom_js_1.el)('div', { class: 'grid-scroll' }, grid), (0, dom_js_1.el)('p', { class: 'muted' }, 'Select cells by dragging, Shift-clicking or entering a range in Edit. Row 0 contains variable names. Use arrows to move, Shift+arrows to select, F2 or double-click to edit, and Enter or Tab to commit. Ctrl/Cmd+C and Ctrl/Cmd+V copy and paste. Edit contains additional operations. Blank cells are missing.'));
+        } }), pageLabel = (0, dom_js_1.el)('span', { role: 'status' });
+        function updatePageLabel() { previous.disabled = start === 0; next.disabled = (page + 1) * config.pageSize >= Math.max((0, model_js_1.rowCount)(d) + 1, 8); const stored = (0, model_js_1.rowCount)(d), storedEnd = Math.min(end, stored); pageLabel.textContent = (start < stored ? `Rows ${start + 1}–${storedEnd} of ${stored} stored ${d.kind === 'lists' ? 'positions' : 'rows'}` : `${stored} stored ${d.kind === 'lists' ? 'positions' : 'rows'}`) + (end > stored ? ` • ${end - Math.max(start, stored)} blank entry ${end - Math.max(start, stored) === 1 ? 'row' : 'rows'} on this page` : ''); }
+        updatePageLabel();
+        appendDefined(p, (0, dom_js_1.el)('div', { class: 'toolbar workspace-pagination' }, previous, pageLabel, next), (0, dom_js_1.el)('div', { class: 'grid-scroll' }, grid), (0, dom_js_1.el)('p', { class: 'muted' }, 'Blank cells are missing, not zero. Extra entry rows are not counted until added to the dataset.'), details('Editing and navigating data', (0, dom_js_1.el)('p', {}, 'Select cells by dragging, Shift-clicking or entering a range in Edit. Row 0 contains variable names. Use arrows to move, Shift+arrows to select, F2 or double-click to edit, and Enter or Tab to commit. Ctrl/Cmd+C and Ctrl/Cmd+V copy and paste. Edit contains additional operations. On a touch device, use Edit → Select range, Copy range or Paste range.'), (0, dom_js_1.el)('p', {}, 'The grid may round displayed numerical values. Select a cell to see its stored value. Analysis uses the stored value.')));
         target.replaceChildren(p);
         if (focusTarget) {
             const next = grid.querySelector(`[data-c="${focusTarget.c}"][data-r="${focusTarget.r}"]`);
@@ -10688,7 +10882,8 @@ function derivationDialog(title, fields, preview, commit) {
     catch (e) {
         status.textContent = e.message;
     } }, 'primary');
-    const dialog = (0, dom_js_1.el)('dialog', { class: 'derivation-dialog' }, (0, dom_js_1.el)('h2', {}, title), (0, dom_js_1.el)('div', { class: 'derivation-body' }, ...fields, status), (0, dom_js_1.el)('div', { class: 'toolbar derivation-actions' }, (0, dom_js_1.button)('Preview', () => { try {
+    const effect = ({ 'Compute variable': 'Adds a new variable to the current dataset.', 'Recode categories': 'Adds a new variable to the current dataset.', 'Create indicator': 'Adds a new variable to the current dataset.', 'Group into intervals': 'Adds a new variable to the current dataset.', 'Randomly shuffle observations': 'Adds a new variable to the current dataset.', 'Filter observations': 'Creates a separate dataset.', 'Random sample': 'Creates a separate dataset.', 'Match tables by key': 'Creates a separate dataset.', 'Append tables': 'Creates a separate dataset.', 'Stack quantitative variables': 'Creates a separate dataset.', 'Filter analysis observations': 'Changes only the observations used by this analysis.' })[title];
+    const dialog = (0, dom_js_1.el)('dialog', { class: 'derivation-dialog' }, (0, dom_js_1.el)('h2', {}, title), (0, dom_js_1.el)('div', { class: 'derivation-body' }, ...(effect ? [(0, dom_js_1.el)('p', { class: 'workspace-operation-effect' }, effect + ' Original values are not changed.')] : []), ...fields, status), (0, dom_js_1.el)('div', { class: 'toolbar derivation-actions' }, (0, dom_js_1.button)('Preview', () => { try {
         status.textContent = preview();
     }
     catch (e) {
@@ -10882,7 +11077,7 @@ function filterDialog(d) {
     derivationDialog('Filter observations', [(0, dom_js_1.el)('p', { class: 'muted' }, d.kind === 'lists' ? 'Create a separate dataset containing matching values from one independent list. Other lists are not aligned or copied. The original dataset remains unchanged.' : 'Create a new dataset containing the entire rows that meet the filter. The original dataset remains open and unchanged.'), field('New dataset name', name), ...(d.kind === 'lists' ? [field('Source variable', column)] : []), area], () => { if (!name.value.trim())
         throw Error('Enter a name for the filtered dataset.'); return editor.preview(); }, () => { const next = (0, transformations_js_1.filteredDataset)(d, options()); checkpoint(); (0, model_js_1.importDataset)(state, next, 'new'); resetGrid(); save(); renderData(); notice('Filtered dataset created.', 2000); });
 }
-function temporaryFilterDialog(d, { initial = null, columnId = null, base = null, pairId = null, groupId = null, onApply, title = 'Filter selection' }) { const editor = filterEditor(d, { initial, columnId, base, pairId, groupId }); derivationDialog(title, [editor.element], editor.preview, () => { editor.preview(); onApply(editor.options()); }); }
+function temporaryFilterDialog(d, { initial = null, columnId = null, base = null, pairId = null, groupId = null, onApply, title = 'Filter selection' }) { const editor = filterEditor(d, { initial, columnId, base, pairId, groupId }); derivationDialog(title, [(0, dom_js_1.el)('p', { class: 'muted' }, 'This is a temporary selection for analysis. It does not delete rows, edit the source dataset, or create a new dataset.'), editor.element], editor.preview, () => { editor.preview(); onApply(editor.options()); }); }
 // Shared optional analysis filter. The condition belongs to the selected source, not to the dataset itself.
 function outlierReport(p) { return (p.outliers?.length && p.ordinaryIncluded !== undefined ? ` • ${p.ordinaryIncluded} observations after ordinary conditions.` : '') + (p.outliers ?? []).map(r => ` • Fences: ${r.lower === null ? 'none' : fmt(r.lower)} to ${r.upper === null ? 'none' : fmt(r.upper)}; ${r.valid} valid screening values${r.referenceScope === 'pooled' ? ` (${r.referenceValid} valid in pooled reference)` : ''}, ${r.outliers} flagged, ${r.missing} missing/invalid, ${r.retained} retained by this rule. ${r.warnings.join(' ')}${r.flaggedValues?.length ? ' Flagged positions (first 20): ' + r.flaggedValues.map(x => x.position + ' (' + fmt(x.value) + ')').join(', ') + '.' : ''}`).join(''); }
 function analysisFilter(getSource, onChange) {
@@ -10896,7 +11091,7 @@ function analysisFilter(getSource, onChange) {
     } area.hidden = false; key = x.key; const f = get(); const status = (0, dom_js_1.el)('span', { class: 'muted' }); if (f) {
         try {
             const groups = x.groupId ? (0, filters_js_1.groupFilters)(x.d, x.groupId, '', { targetId: x.columnId, base: f }) : [null];
-            status.textContent = (0, filters_js_1.describeFilter)(x.d, f) + ' — ' + groups.map(g => { const p = (0, filters_js_1.selectRows)(x.d, [f, g], { columnId: x.columnId, pairId: x.pairId }); return (g ? (0, filters_js_1.describeFilter)(x.d, g) + ': ' : '') + p.included + ' of ' + p.total + ' observations match' + outlierReport(p); }).join(' · ');
+            status.textContent = 'Active analysis filter: ' + (0, filters_js_1.describeFilter)(x.d, f) + ' — ' + groups.map(g => { const p = (0, filters_js_1.selectRows)(x.d, [f, g], { columnId: x.columnId, pairId: x.pairId }); return (g ? (0, filters_js_1.describeFilter)(x.d, g) + ': ' : '') + p.included + ' of ' + p.total + ' observations match' + outlierReport(p); }).join(' · ');
         }
         catch (e) {
             status.textContent = 'Filter unavailable: ' + e.message;
@@ -10914,7 +11109,7 @@ function analysisFilter(getSource, onChange) {
 }
 function groupDialog(d, c, base, onApply) { const choices = d.columns.filter(x => x.level !== 'identifier' && (d.kind === 'rectangular' || x.id === c.id)); const by = (0, dom_js_1.select)(choices.map(x => [x.id, x.name])), cuts = (0, dom_js_1.el)('input', { placeholder: 'e.g. 40, 60 or 20*2, 120/2' }), cutField = field('Cut points (in increasing order)', cuts), hint = (0, dom_js_1.el)('p', { class: 'muted' }); function update() { const q = d.columns.find(x => x.id === by.value); cutField.hidden = q?.level !== 'scale'; hint.textContent = cutField.hidden ? 'One selection per observed nonmissing category.' : 'Separate arithmetic cut expressions with commas. Intervals use inclusive lower and exclusive upper bounds: below first cut, between cuts, and at or above last cut.'; } by.addEventListener('change', update); update(); function groups() { return (0, filters_js_1.groupFilters)(d, by.value, cuts.value, { targetId: c.id, base }); } derivationDialog('Group ' + c.name, [field('Group by', by), cutField, hint], () => groups().map(f => `${(0, filters_js_1.describeFilter)(d, f)}: ${(0, filters_js_1.selectSample)(d, c.id, [base, f]).included} matching`).join(' · '), () => onApply(groups())); }
 function exportData() { const d = active(); if (!d)
-    throw Error('No active dataset.'); (0, dom_js_1.download)(d.name + '.csv', (0, model_js_1.exportCSV)(d), 'text/csv'); }
+    throw Error('No active dataset.'); (0, dom_js_1.download)(d.name + '.csv', (0, model_js_1.exportCSV)(d), 'text/csv'); notice('CSV contains only the active dataset values and column names. Use Save project backup to preserve the complete workspace.', 5000); }
 function saveProject() { try {
     (0, dom_js_1.download)('statistics-project.json', (0, project_js_1.encodeProject)(state), 'application/json');
 }
@@ -10925,8 +11120,8 @@ function projectForm() {
     const file = (0, dom_js_1.el)('input', { type: 'file', accept: '.json,application/json', ariaLabel: 'Project file' }), status = (0, dom_js_1.el)('p', { class: 'muted' }, 'Select a Statistics Workbench project backup. Existing data and results are replaced only after validation and confirmation.');
     let pending = null;
     const restore = (0, dom_js_1.button)('Restore project', () => { if (!pending)
-        return; if ((state.datasets.length || state.results.length || state.populations?.length) && !confirm('Replace all open datasets, saved results and populations with this project?'))
-        return; refreshAnalysis = null; receiveDiscrete = null; transferDiscrete = null; toolPanes.clear(); relatedStack.length = 0; comparisonSelection.clear(); comparisonExpanded.clear(); comparisonFilters.clear(); comparisonSubsets.clear(); history.clear(); (0, method_comparisons_js_1.clearRandomizedComparisons)(); state = pending; resetGrid(); analysisId = null; calculatorId = null; $('analysis').replaceChildren(welcome()); $('calculator').replaceChildren(); save(); renderData(); renderResults(); show('data'); }, 'primary');
+        return; if ((state.datasets.length || state.results.length || state.populations?.length) && !confirm('Replace all open datasets, saved results and populations with this project? This cannot be undone. Save the current project backup first if needed.'))
+        return; $('analysis').firstElementChild?.pauseSimulation?.(); refreshAnalysis = null; receiveDiscrete = null; transferDiscrete = null; toolPanes.clear(); relatedStack.length = 0; comparisonSelection.clear(); comparisonInitialized.clear(); comparisonExpanded.clear(); comparisonFilters.clear(); comparisonSubsets.clear(); history.clear(); (0, method_comparisons_js_1.clearRandomizedComparisons)(); state = pending; resetGrid(); analysisId = null; calculatorId = null; $('analysis').replaceChildren(welcome()); $('calculator').replaceChildren(); save(); renderData(); renderResults(); show('data'); }, 'primary');
     restore.disabled = true;
     let sequence = 0;
     file.onchange = async () => { const token = ++sequence; pending = null; restore.disabled = true; const f = file.files?.[0]; if (!f) {
@@ -11021,6 +11216,7 @@ function importer(initial = '') {
         preview.replaceChildren();
         commit.disabled = true;
         const inserting = destination.value === 'paste';
+        updateDestination();
         header.disabled = inserting;
         headerNote.hidden = !inserting;
         if (!text.value.trim()) {
@@ -11050,6 +11246,8 @@ function importer(initial = '') {
     destination.onchange = () => showPreview(true);
     transpose.onchange = () => showPreview(true);
     const headerNote = (0, dom_js_1.el)('p', { class: 'muted' }, 'For pasting at a selected cell, row 0 uses the first row as variable names; other rows use all cells as data.');
+    const destinationNote = (0, dom_js_1.el)('p', { class: 'workspace-operation-effect', role: 'status' });
+    function updateDestination() { const d = active(), mode = destination.value; destinationNote.textContent = mode === 'new' ? 'Creates a new dataset; all existing datasets remain open.' : mode === 'active' ? (d ? 'Replaces the active dataset: ' + d.name + '. Other datasets remain open.' : 'No active dataset; the import opens a new dataset.') : mode === 'all' ? 'Replaces every open dataset. Saved results remain as snapshots.' : d ? 'Pastes into ' + d.name + ' at ' + (0, range_js_1.columnLabel)(selection.c) + (selection.r + 1) + '. Existing destination cells may be overwritten.' : 'Create or select a dataset before pasting at a selected cell.'; }
     function run() { const r = rows(), mode = destination.value; if (mode === 'paste') {
         const d = active();
         if (!d)
@@ -11061,7 +11259,7 @@ function importer(initial = '') {
             (0, model_js_1.paste)(d, selection.c, selection.r, r);
     }
     else {
-        if (mode !== 'new' && state.datasets.length && !confirm('Replace data? Saved results remain as detached snapshots.'))
+        if (mode !== 'new' && state.datasets.length && !confirm((mode === 'all' ? 'Replace all open datasets?' : 'Replace the active dataset?') + ' Saved results remain as snapshots. Export a project backup first if needed.'))
             return;
         const entered = name.value.trim(), d = (0, model_js_1.createDataset)(!entered || entered === defaultName ? (0, model_js_1.nextUntitledName)(state) : entered, r, header.checked, kind.value);
         checkpoint();
@@ -11070,34 +11268,28 @@ function importer(initial = '') {
     } headerChosen = false; save(); renderData(); show('data'); }
     (0, tab_entry_js_1.enableTabEntry)(text, name);
     showPreview();
-    return (0, dom_js_1.panel)('Import data', drop, sheetField, sheetWarning, (0, dom_js_1.el)('p', { class: 'muted' }, 'Paste or type data below. Use commas or press Tab to separate cells; Enter starts a row. Esc moves to the next control. For a horizontal table, transpose rows and columns before choosing whether the first row contains variable names.'), text, (0, dom_js_1.el)('div', { class: 'form-grid' }, field('Dataset name', name), field('Structure', kind, 'dataset'), field('Destination', destination)), (0, dom_js_1.el)('label', { class: 'candidate' }, transpose, ' Transpose rows and columns'), (0, dom_js_1.el)('label', { class: 'candidate' }, header, ' First row contains variable names'), headerNote, status, preview, (0, dom_js_1.el)('div', { class: 'toolbar' }, commit, (0, dom_js_1.button)('Cancel', () => show('data'))));
+    return (0, dom_js_1.panel)('Import data', drop, sheetField, sheetWarning, (0, dom_js_1.el)('p', { class: 'muted' }, 'Paste or type data below. Use commas or press Tab to separate cells; Enter starts a row. Esc moves to the next control. For a horizontal table, transpose rows and columns before choosing whether the first row contains variable names.'), text, (0, dom_js_1.el)('div', { class: 'form-grid' }, field('Dataset name', name), field('Structure', kind, 'dataset'), field('Destination', destination)), destinationNote, (0, dom_js_1.el)('label', { class: 'candidate' }, transpose, ' Transpose rows and columns'), (0, dom_js_1.el)('label', { class: 'candidate' }, header, ' First row contains variable names'), headerNote, status, preview, (0, dom_js_1.el)('div', { class: 'toolbar' }, commit, (0, dom_js_1.button)('Cancel', () => show('data'))));
 }
-async function library() { const p = (0, dom_js_1.panel)('Dataset library', (0, dom_js_1.el)('p', {}, 'Choose a dataset to load. Expand Description for source information and suggested analyses.')); $('analysis').replaceChildren(p); show('analysis'); try {
-    const catalog = await (0, config_js_1.json)('datasets/catalog.json');
-    for (const entry of catalog) {
-        if (!(0, library_js_1.libraryVisible)(entry, config))
-            continue;
-        const card = (0, dom_js_1.el)('div', { class: 'panel' }, (0, dom_js_1.el)('h3', {}, entry.name), (0, dom_js_1.el)('p', { class: 'muted' }, [entry.category, entry.rows ? entry.rows + ' rows' : null, entry.variables ? entry.variables + ' variables' : null].filter(Boolean).join(' · ')));
-        const mode = (0, dom_js_1.select)([['new', 'Open new dataset'], ['active', 'Replace active dataset'], ['all', 'Replace all data']]);
-        const info = (0, dom_js_1.el)('p', { class: 'library-description-text' }, '');
-        const description = (0, dom_js_1.el)('details', { class: 'library-description' }, (0, dom_js_1.el)('summary', {}, 'Description'), info);
-        let descriptionLoaded = false, descriptionLoading = false;
-        function path(name) { return 'datasets/' + entry.directory + '/' + name; }
-        async function get(name) { const r = await fetch(path(name)); if (!r.ok)
-            throw Error('Cannot read ' + name); return r.text(); }
-        description.addEventListener('toggle', async () => { if (!description.open || descriptionLoaded || descriptionLoading)
+async function library() {
+    const p = (0, dom_js_1.panel)('Dataset library', (0, dom_js_1.el)('p', {}, 'Choose a dataset to load. Expand a folder to browse, or search across the library. Expand Description for source information and suggested analyses.'));
+    $('analysis').replaceChildren(p);
+    show('analysis');
+    try {
+        const catalog = (await (0, config_js_1.json)('datasets/catalog.json')).filter(entry => (0, library_js_1.libraryVisible)(entry, config)), search = (0, dom_js_1.el)('input', { type: 'search', placeholder: 'Search datasets', 'aria-label': 'Search datasets' }), body = (0, dom_js_1.el)('div'), openFolders = new Set();
+        function makeCard(entry) { const card = (0, dom_js_1.el)('div', { class: 'panel' }, (0, dom_js_1.el)('h3', {}, entry.name), (0, dom_js_1.el)('p', { class: 'muted' }, [entry.category, entry.rows ? entry.rows + ' rows' : null, entry.variables ? entry.variables + ' variables' : null].filter(Boolean).join(' · '))); const mode = (0, dom_js_1.select)([['new', 'Open new dataset'], ['active', 'Replace active dataset'], ['all', 'Replace all data']]); const info = (0, dom_js_1.el)('p', { class: 'library-description-text' }, ''); const description = (0, dom_js_1.el)('details', { class: 'library-description' }, (0, dom_js_1.el)('summary', {}, 'Description'), info); let descriptionLoaded = false, descriptionLoading = false; async function get(name) { const r = await fetch((0, library_js_1.libraryPath)(entry, name)); if (!r.ok)
+            throw Error('Cannot read ' + name); return r.text(); } description.addEventListener('toggle', async () => { if (!description.open || descriptionLoaded || descriptionLoading)
             return; descriptionLoading = true; info.textContent = 'Loading description…'; try {
             info.textContent = await get(entry.description || 'description.txt');
             descriptionLoaded = true;
         }
         catch (e) {
-            info.textContent = e.message + ' — close and reopen to retry.';
+            info.textContent = 'No description available.';
         }
         finally {
             descriptionLoading = false;
-        } });
-        card.append(description, (0, dom_js_1.el)('div', { class: 'toolbar' }, mode, (0, dom_js_1.button)('Load dataset', async () => { try {
-            const d = (0, library_js_1.loadLibraryDataset)(entry, await get(entry.csv || 'data.csv'));
+        } }); card.append(description, (0, dom_js_1.el)('div', { class: 'toolbar' }, mode, (0, dom_js_1.button)('Load dataset', async () => { try {
+            const meta = entry.metadata ? (0, library_js_1.libraryMetadata)(entry, JSON.parse(await get(entry.metadata))) : entry;
+            const d = (0, library_js_1.loadLibraryDataset)(meta, await get(entry.csv || 'data.csv'));
             if (mode.value !== 'new' && state.datasets.length && !confirm('Replace open data?'))
                 return;
             checkpoint();
@@ -11109,13 +11301,41 @@ async function library() { const p = (0, dom_js_1.panel)('Dataset library', (0, 
         }
         catch (e) {
             notice(e.message);
-        } }, 'primary')));
-        appendDefined(p, card);
+        } }, 'primary'))); return card; }
+        function render() { body.replaceChildren(); const q = search.value.trim().toLowerCase(), folders = new Map(); let count = 0; for (const entry of catalog) {
+            if (q && ![entry.name, entry.id, entry.category, entry.directory].join(' ').toLowerCase().includes(q))
+                continue;
+            count++;
+            let target = body, prefix = '';
+            for (const name of (0, library_js_1.libraryFolder)(entry)) {
+                prefix += (prefix ? '/' : '') + name;
+                let node = folders.get(prefix);
+                if (!node) {
+                    const key = prefix;
+                    node = (0, dom_js_1.el)('details', { class: 'library-folder' }, (0, dom_js_1.el)('summary', {}, name));
+                    node.open = !!q || openFolders.has(key);
+                    node.addEventListener('toggle', () => { if (!q) {
+                        if (node.open)
+                            openFolders.add(key);
+                        else
+                            openFolders.delete(key);
+                    } });
+                    folders.set(key, node);
+                    target.append(node);
+                }
+                target = node;
+            }
+            target.append(makeCard(entry));
+        } if (!count)
+            body.append((0, dom_js_1.el)('p', { class: 'muted' }, 'No matching datasets.')); }
+        search.addEventListener('input', render);
+        p.append(search, body);
+        render();
+    }
+    catch (e) {
+        appendDefined(p, warning(e.message));
     }
 }
-catch (e) {
-    appendDefined(p, warning(e.message));
-} }
 function selectionRevision(key) { try {
     const { d } = resolve(key);
     return key + '@' + d.revision;
@@ -11523,7 +11743,7 @@ function graphForm(kind) {
                     const sample = (0, filters_js_1.selectSample)(d, c.id, [f, g]), stats = categorical ? (() => { const nums = sample.values.filter(v => String(v ?? '').trim() !== '').map(String); return { nums, n: nums.length, excluded: sample.values.length - nums.length }; })() : (0, engine_js_1.summary)(sample.values), label = d.name + ' / ' + c.name + (g ? ' — ' + d.columns.find(x => x.id === item.group.value).name + ': ' + JSON.parse(g.expression.slice(g.expression.indexOf(' = ') + 3)) : '');
                     if (!stats.n)
                         throw Error('No valid observations in ' + label + '. Edit or remove the filter or grouping.');
-                    samples.push({ label, values: stats.nums, excluded: stats.excluded, ...(binned && axis.value === 'parallel' ? { classes: classOptions(item.classes.mode, item.classes.count, item.classes.width, item.classes.start) } : {}) });
+                    samples.push({ label, values: stats.nums, excluded: stats.excluded, ...(categorical && (0, model_js_1.ordinalLevels)(c).length ? { ordinalOrder: (0, model_js_1.ordinalLevels)(c) } : {}), ...(binned && axis.value === 'parallel' ? { classes: classOptions(item.classes.mode, item.classes.count, item.classes.width, item.classes.start) } : {}) });
                     const record = source(d, c);
                     Object.assign(record, { originalCount: sample.total, matchingCount: sample.included, filterExcluded: sample.excluded, filterIndeterminate: sample.missing, validCount: stats.n, ...(sample.definitions.length ? { filter: sample.definitions[0], filters: sample.definitions, filterDescription: sample.definitions.map(x => (0, filters_js_1.describeFilter)(d, x)).join(' AND ') } : {}), ...(sample.outliers ? { outliers: sample.outliers, ordinaryIncluded: sample.ordinaryIncluded } : {}) });
                     src.push(record);
@@ -11795,7 +12015,11 @@ function testMenuHelp(id, title) { const description = test_descriptions_js_1.te
     b.title = description.summary; return b; }
 function appendDefined(parent, ...items) { parent.append(...items.filter(x => x !== null && x !== undefined)); }
 function resultView(snap, includeTestHelp = true) { if (!includeTestHelp)
-    (0, method_comparisons_js_1.rememberRandomizedPrimary)(snap); const r = snap.result, p = (0, dom_js_1.panel)(r.title), status = snap.sources.map(s => { const d = state.datasets.find(x => x.id === s.id); return `${s.name}${s.variable ? ' / ' + s.variable : ''}${!d ? ' (detached)' : d.revision !== s.revision ? ' (out of date)' : ''}${typeof s.subset === 'string' ? ' — ' + s.subset : ''}${typeof s.filterDescription === 'string' ? ' — Filter: ' + s.filterDescription : ''}`; }); appendDefined(p, (0, dom_js_1.el)('p', { class: 'muted' }, status.join(' • ') || 'Direct numerical inputs')); for (const source of snap.sources)
+    (0, method_comparisons_js_1.rememberRandomizedPrimary)(snap); const r = snap.result, p = (0, dom_js_1.panel)(r.title), status = snap.sources.map(s => { const d = state.datasets.find(x => x.id === s.id); return `${s.name}${s.variable ? ' / ' + s.variable : ''}${!d ? ' (detached)' : d.revision !== s.revision ? ' (out of date)' : ''}${typeof s.subset === 'string' ? ' — ' + s.subset : ''}${typeof s.filterDescription === 'string' ? ' — Filter: ' + s.filterDescription : ''}`; }); appendDefined(p, (0, dom_js_1.el)('p', { class: 'muted' }, status.join(' • ') || 'Direct numerical inputs')); for (const rec of snap.sources)
+    if (rec.filterDescription && Number.isInteger(rec.originalCount) && Number.isInteger(rec.matchingCount) && rec.matchingCount >= 0 && rec.matchingCount <= rec.originalCount) {
+        const used = Number.isInteger(rec.validCount) && rec.validCount >= 0 && rec.validCount <= rec.matchingCount ? rec.validCount : null;
+        appendDefined(p, (0, dom_js_1.el)('p', { class: 'muted analysis-selection-counts' }, `${rec.variable || rec.name}: ${rec.matchingCount} of ${rec.originalCount} positions retained by filter; ${rec.originalCount - rec.matchingCount} excluded${Number.isInteger(rec.filterIndeterminate) && rec.filterIndeterminate > 0 ? ' (including ' + rec.filterIndeterminate + ' indeterminate or missing screening values)' : ''}.${used === null ? '' : ` ${used} valid observations used; ${rec.matchingCount - used} missing or invalid after filtering.`}`));
+    } for (const source of snap.sources)
     if (source.outliers?.length)
         appendDefined(p, (0, dom_js_1.el)('p', { class: 'muted' }, outlierReport(source)), warning(r.type === 'graph' ? 'The graph uses the filtered data. Unusually large or small values may be genuine observations, not mistakes.' : 'Outlier screening changes the data used in the analysis. The confidence intervals, tests and bootstrap methods do not adjust for choosing which observations to remove after seeing the data.')); if (['orderTest', 'randomnessTest', 'randomnessAssessment'].includes(r.type))
     for (const rec of snap.sources)
@@ -12183,7 +12407,7 @@ function chiTestForm(initialMethod) {
         rawExpected.hidden = false;
     }
     function loadCategories() { resetRaw(); try {
-        const { sample } = rawSample(), fr = (0, engine_js_1.frequencies)(sample.values);
+        const { sample, c } = rawSample(), fr = (0, engine_js_1.frequencies)(sample.values, c);
         if (fr.rows.length > 100)
             throw Error('Select a variable with no more than 100 categories.');
         if (!fr.rows.length)
@@ -12253,7 +12477,7 @@ function chiTestForm(initialMethod) {
                 if (mode.value === 'raw') {
                     if (loaded === null || loaded !== rawKey())
                         throw Error('Load observed categories for the current variable and filter before calculating.');
-                    const { d, c, f, sample } = rawSample(), fr = (0, engine_js_1.frequencies)(sample.values), map = new Map(fr.rows.map(r => [r.value, r.n]));
+                    const { d, c, f, sample } = rawSample(), fr = (0, engine_js_1.frequencies)(sample.values, c), map = new Map(fr.rows.map(r => [r.value, r.n]));
                     const labels = rawRows.map(r => r.absent ? r.label.trim() : r.label);
                     if (rawRows.some((r, i) => !labels[i].trim() || !r.expected.trim() || (map.get(labels[i]) ?? 0) !== r.count) || fr.rows.some(r => !labels.includes(r.value)))
                         throw Error('Complete distinct category names and expected values. Observed counts must match the selected data.');
@@ -12272,7 +12496,7 @@ function chiTestForm(initialMethod) {
                 if (a.d !== b.d || a.c === b.c || a.d.kind !== 'rectangular')
                     throw Error('Choose two distinct variables from the same observation table.');
                 const f = filter.get(), sample = (0, filters_js_1.selectRows)(a.d, [f], { columnId: a.c.id });
-                input = (0, chi_square_tests_js_1.countContingency)(a.c.values, b.c.values, sample.indices);
+                input = (0, chi_square_tests_js_1.countContingency)(a.c.values, b.c.values, sample.indices, a.c, b.c);
                 src = [recordFor(a.d, a.c, f, sample), source(b.d, b.c)];
             }
             else {
@@ -12310,7 +12534,7 @@ function chiTestForm(initialMethod) {
         try {
             const a = resolve(keys[0]), b = resolve(keys[1]);
             if (a.d === b.d && a.d.kind === 'rectangular' && a.c !== b.c) {
-                const selected = (0, filters_js_1.selectRows)(a.d, [snap.sources[0].filter ?? null], { columnId: a.c.id }), ct = (0, chi_square_tests_js_1.countContingency)(a.c.values, b.c.values, selected.indices);
+                const selected = (0, filters_js_1.selectRows)(a.d, [snap.sources[0].filter ?? null], { columnId: a.c.id }), ct = (0, chi_square_tests_js_1.countContingency)(a.c.values, b.c.values, selected.indices, a.c, b.c);
                 if (JSON.stringify(ct.counts) === JSON.stringify(r.counts) && JSON.stringify(ct.rowLabels) === JSON.stringify(r.rowLabels) && JSON.stringify(ct.colLabels) === JSON.stringify(r.colLabels)) {
                     mode.value = 'raw';
                     v.value = keys[0];
@@ -13300,7 +13524,7 @@ function intervalForm(method = 'mean.one.t', initialTest = null) {
 }
 function statsTable(s) { return (0, dom_js_1.table)([term('n', 'n'), 'Excluded', term('Mean', 'mean'), term('SD', 'sd'), 'Minimum', term('Q1', 'quartiles'), term('Median', 'median'), term('Q3', 'quartiles'), 'Maximum'], [[s.n, s.excluded, fmt(s.mean), fmt(s.sd), fmt(s.min), fmt(s.q1), fmt(s.median), fmt(s.q3), fmt(s.max)]]); }
 function variableForm() {
-    const chooser = (0, dom_js_1.el)('div', { class: 'compare-chooser' }), out = (0, dom_js_1.el)('div'), axis = (0, dom_js_1.select)([['overlay', 'Overlay histograms (one graph)'], ['shared', 'Separate histograms (common scale)'], ['parallel', 'Separate histograms (individual scales)']], comparisonAxis), frequency = (0, dom_js_1.select)([['relative', 'Relative frequency'], ['count', 'Frequency']], comparisonFrequency), boxType = (0, dom_js_1.select)([['standard', 'Standard (minimum to maximum)'], ['modified', 'Modified (identify outliers)']], comparisonBoxType);
+    const chooser = (0, dom_js_1.el)('div', { class: 'compare-chooser' }), out = (0, dom_js_1.el)('div'), showFilterControls = (0, dom_js_1.el)('input', { type: 'checkbox', checked: config.exploration.showVariableFilterControls !== false, 'aria-label': 'Show filter and grouping controls' }), axis = (0, dom_js_1.select)([['overlay', 'Overlay histograms (one graph)'], ['shared', 'Separate histograms (common scale)'], ['parallel', 'Separate histograms (individual scales)']], comparisonAxis), frequency = (0, dom_js_1.select)([['relative', 'Relative frequency'], ['count', 'Frequency']], comparisonFrequency), boxType = (0, dom_js_1.select)([['standard', 'Standard (minimum to maximum)'], ['modified', 'Modified (identify outliers)']], comparisonBoxType);
     function baseFilter(d) { return comparisonFilters.get(d.id); }
     function filterText(d, f) { return (0, filters_js_1.describeFilter)(d, f); }
     function renderChoices() {
@@ -13313,14 +13537,28 @@ function variableForm() {
             const entries = d.columns.filter(c => c.level !== 'identifier');
             if (!entries.length)
                 continue;
+            if (d.id === state.active && !comparisonInitialized.has(d.id)) {
+                comparisonInitialized.add(d.id);
+                if (entries.length <= config.explorerVariableThreshold && !entries.some(c => comparisonSelection.has(d.id + '|' + c.id)))
+                    for (const c of entries)
+                        comparisonSelection.add(d.id + '|' + c.id);
+            }
             const count = () => entries.reduce((n, c) => n + (comparisonSelection.has(d.id + '|' + c.id) ? 1 : 0) + (comparisonSubsets.get(d.id + '|' + c.id) || []).filter(f => f.checked).length, 0), caption = (0, dom_js_1.el)('span', { class: 'selection-count' }, `${count()} selected`), group = (0, dom_js_1.el)('details', { class: 'compare-dataset', open: comparisonExpanded.get(d.id) ?? (d.id === state.active || count() > 0) }, (0, dom_js_1.el)('summary', {}, d.name, caption));
             group.dataset.dataset = d.id;
             if (subsetLabel(d))
                 group.querySelector('summary').title = subsetLabel(d);
             group.addEventListener('toggle', () => comparisonExpanded.set(d.id, group.open));
             const rerender = () => { renderChoices(); run(); };
+            const choose = kind => { comparisonInitialized.add(d.id); for (const c of entries) {
+                const key = d.id + '|' + c.id;
+                if (kind === 'all' || kind === 'scale' && c.level === 'scale' || kind === 'category' && c.level !== 'scale')
+                    comparisonSelection.add(key);
+                else
+                    comparisonSelection.delete(key);
+            } rerender(); };
+            group.append((0, dom_js_1.el)('div', { class: 'toolbar' }, (0, dom_js_1.button)('Select all', () => choose('all')), (0, dom_js_1.button)('Quantitative', () => choose('scale')), (0, dom_js_1.button)('Categorical', () => choose('category')), (0, dom_js_1.button)('Select none', () => choose('none'))));
             const base = baseFilter(d);
-            if (config.dataTools?.analysisFilters !== false && d.kind === 'rectangular') {
+            if (config.dataTools?.analysisFilters !== false && d.kind === 'rectangular' && (showFilterControls.checked || base)) {
                 const b = (0, dom_js_1.button)(base ? 'Edit dataset filter' : 'Filter dataset', () => temporaryFilterDialog(d, { initial: base, title: 'Filter ' + d.name, onApply: f => { comparisonFilters.set(d.id, f); rerender(); } }), 'small-filter');
                 const tools = (0, dom_js_1.el)('div', { class: 'dataset-filter-tools' }, b);
                 if (base) {
@@ -13340,7 +13578,7 @@ function variableForm() {
                 const key = d.id + '|' + c.id;
                 valid.add(key);
                 const selected = comparisonSubsets.get(key) || [];
-                const cb = (0, dom_js_1.el)('input', { type: 'checkbox', checked: comparisonSelection.has(key), onchange: () => { if (cb.checked)
+                const cb = (0, dom_js_1.el)('input', { type: 'checkbox', checked: comparisonSelection.has(key), onchange: () => { comparisonInitialized.add(d.id); if (cb.checked)
                         comparisonSelection.add(key);
                     else
                         comparisonSelection.delete(key); caption.textContent = `${count()} selected`; run(); } });
@@ -13352,7 +13590,7 @@ function variableForm() {
                 addButton.title = 'Add a filtered selection of ' + c.name;
                 const groupButton = (0, dom_js_1.button)('Group by', () => groupDialog(d, c, base, fs => { fs.forEach(add); rerender(); }), 'small-filter');
                 groupButton.title = 'Compare ' + c.name + ' by categories or cut points';
-                group.append((0, dom_js_1.el)('div', { class: 'compare-variable-line' }, (0, dom_js_1.el)('label', { class: 'compare-variable' }, cb, (0, dom_js_1.el)('span', {}, c.name), (0, dom_js_1.el)('small', {}, c.level === 'scale' ? 'Quantitative' : c.level)), config.dataTools?.analysisFilters !== false ? addButton : null, config.dataTools?.analysisFilters !== false ? groupButton : null));
+                group.append((0, dom_js_1.el)('div', { class: 'compare-variable-line' }, (0, dom_js_1.el)('label', { class: 'compare-variable' }, cb, (0, dom_js_1.el)('span', {}, c.name), (0, dom_js_1.el)('small', {}, c.level === 'scale' ? 'Quantitative' : c.level)), config.dataTools?.analysisFilters !== false && showFilterControls.checked ? addButton : null, config.dataTools?.analysisFilters !== false && showFilterControls.checked ? groupButton : null));
                 for (const entry of selected) {
                     let n;
                     try {
@@ -13371,6 +13609,9 @@ function variableForm() {
             }
             chooser.append(group);
         }
+        for (const id of comparisonInitialized)
+            if (!state.datasets.some(d => d.id === id))
+                comparisonInitialized.delete(id);
         for (const key of comparisonSelection)
             if (!valid.has(key))
                 comparisonSelection.delete(key);
@@ -13409,7 +13650,7 @@ function variableForm() {
                     groups.push({ ...s, label, filtered: sample.excluded, outlierInfo: sample.outliers ? outlierReport(sample) : '' });
                 }
                 else
-                    cats.push({ label, ...(0, engine_js_1.frequencies)(sample.values), filtered: sample.excluded, outlierInfo: sample.outliers ? outlierReport(sample) : '' });
+                    cats.push({ label, ...(0, engine_js_1.frequencies)(sample.values, c), filtered: sample.excluded, outlierInfo: sample.outliers ? outlierReport(sample) : '' });
             }
             catch (e) {
                 out.append(warning('Selection unavailable: ' + e.message));
@@ -13429,25 +13670,29 @@ function variableForm() {
             byColumn.classList.add('summary-by-column');
             byRow.classList.add('summary-by-row');
             const legend = (0, dom_js_1.el)('div', { class: 'comparison-legend' }, groups.map(variableLabel));
-            out.append((0, dom_js_1.panel)('Quantitative comparison', legend, svg, ...groups.filter(g => g.outlierInfo).map(g => (0, dom_js_1.el)('p', { class: 'muted' }, g.label + g.outlierInfo)), (0, dom_js_1.el)('h3', {}, 'Summary statistics'), byRow, byColumn, svgExport(svg)));
+            out.append((0, dom_js_1.panel)('Quantitative comparison', legend, svg, ...groups.filter(g => g.outlierInfo).map(g => (0, dom_js_1.el)('p', { class: 'muted' }, g.label + g.outlierInfo)), (0, dom_js_1.el)('h3', {}, 'Summary statistics'), byRow, byColumn, details('Export graph', svgExport(svg))));
         }
         for (const f of cats) {
             const svg = (0, plots_js_2.barPlot)(f.rows);
-            out.append((0, dom_js_1.panel)(f.label, (0, dom_js_1.el)('p', {}, `${f.n} valid; ${f.missing} missing; ${f.filtered} filtered out` + f.outlierInfo), svg, (0, dom_js_1.table)(['Category', term('Count', 'frequency'), term('Relative frequency', 'relative_frequency')], f.rows.map(r => [r.value, r.n, fmt(r.n / f.n)])), svgExport(svg)));
+            out.append((0, dom_js_1.panel)(f.label, (0, dom_js_1.el)('p', {}, `${f.n} valid; ${f.missing} missing; ${f.filtered} filtered out` + f.outlierInfo), svg, (0, dom_js_1.table)(['Category', term('Count', 'frequency'), term('Relative frequency', 'relative_frequency')], f.rows.map(r => [r.value, r.n, fmt(r.n / f.n)])), details('Export graph', svgExport(svg))));
         }
     }
     axis.onchange = () => { comparisonAxis = axis.value; run(); };
     frequency.onchange = () => { comparisonFrequency = frequency.value; run(); };
     boxType.onchange = () => { comparisonBoxType = boxType.value; run(); };
+    showFilterControls.onchange = () => renderChoices();
     refreshAnalysis = () => { renderChoices(); run(); };
     renderChoices();
     run();
-    return [(0, dom_js_1.panel)('Variable Explorer', (0, dom_js_1.el)('p', { class: 'muted' }, 'Select variables from any open dataset. Filters restrict selections without changing the data. Group by creates one selection per category or interval.'), chooser, (0, dom_js_1.el)('div', { class: 'toolbar' }, (0, dom_js_1.button)('Select all quantitative', () => { for (const [key] of variableOptions(true))
-            comparisonSelection.add(key); renderChoices(); run(); }), (0, dom_js_1.button)('Clear selection', () => { comparisonSelection.clear(); for (const entries of comparisonSubsets.values())
+    return [(0, dom_js_1.panel)('Variable Explorer', (0, dom_js_1.el)('p', { class: 'muted' }, 'Select variables from any open dataset. Filters restrict selections without changing the data. Group by creates one selection per category or interval.'), config.dataTools?.analysisFilters !== false ? (0, dom_js_1.el)('label', { class: 'candidate' }, showFilterControls, ' Show filter and grouping controls') : null, chooser, (0, dom_js_1.el)('div', { class: 'toolbar' }, (0, dom_js_1.button)('Select all quantitative', () => { state.datasets.forEach(d => comparisonInitialized.add(d.id)); for (const [key] of variableOptions(true))
+            comparisonSelection.add(key); renderChoices(); run(); }), (0, dom_js_1.button)('Clear selection', () => { state.datasets.forEach(d => comparisonInitialized.add(d.id)); comparisonSelection.clear(); for (const entries of comparisonSubsets.values())
             for (const entry of entries)
-                entry.checked = false; renderChoices(); run(); })), (0, dom_js_1.el)('div', { class: 'form-grid' }, field('Histogram layout', axis), field('Histogram height', frequency), field('Boxplot type', boxType, 'graph_boxplot'))), out];
+                entry.checked = false; renderChoices(); run(); })), details('Graph settings', (0, dom_js_1.el)('div', { class: 'form-grid' }, field('Histogram layout', axis), field('Histogram height', frequency), field('Boxplot type', boxType, 'graph_boxplot')))), out];
 }
 let relationshipTransfer = null;
+const advancedMeasureAllowed = a => a.term === 'pearson' || config.exploration?.[{ eta2: 'etaSquared', cramers_v: 'cramersV', roc_auc: 'rocAuc' }[a.term]] !== false;
+function relationshipMeasure(a) { return a.term === 'pearson' ? 'Correlation' : a.groups ? 'Group comparison' : 'Contingency table'; }
+function explorerType(level) { return ({ scale: 'Quantitative', nominal: 'Categorical (nominal)', ordinal: 'Categorical (ordinal)', identifier: 'Identifier' })[level] ?? level; }
 function renderDatasetReport(p, report) { const o = report.overview; appendDefined(p, (0, dom_js_1.el)('p', {}, `${o.rows.length} of ${o.columns} variables; ${o.retainedRows === null ? 'independent lists' : o.retainedRows + ' of ' + o.originalRows + ' rows retained'}. ${o.missing} missing and ${o.invalid} invalid numeric cells.`), (0, dom_js_1.table)(['Variable', 'Type', 'Valid', 'Missing', 'Invalid', 'Distinct'], o.rows.map(r => [r.name, r.level, r.valid, r.missing, r.invalid, r.unique]))); const s = report.sections, categories = s.categoricalSummaries ?? (Array.isArray(s.categorical) ? s.categorical : null); if (s.quantitative)
     appendDefined(p, details('Quantitative summaries', (0, dom_js_1.table)(['Variable', 'n', 'Mean', 'SD', 'Min', 'Q1', 'Median', 'Q3', 'Max'], s.quantitative.map(r => [r.name, r.valid, ...['mean', 'sd', 'min', 'q1', 'median', 'q3', 'max'].map(k => fmt(r[k]))])))); if (categories)
     appendDefined(p, details('Categorical summaries', ...categories.map(r => (0, dom_js_1.el)('div', {}, (0, dom_js_1.el)('h3', {}, r.name), (0, dom_js_1.table)(['Category', 'Count', 'Relative frequency'], r.rows.slice(0, 100).map(v => [v.value, v.n, fmt(v.n / r.n)])))))); if (Object.hasOwn(s, 'quality'))
@@ -13751,7 +13996,7 @@ function dataQualityForm() {
 }
 function datasetForm() {
     const ds = (0, dom_js_1.select)([]), choices = (0, dom_js_1.el)('div', { class: 'dataset-choices' }), out = (0, dom_js_1.el)('div'), hint = (0, dom_js_1.el)('p', { class: 'muted' });
-    let checks = [], fingerprint = '', lastId = '', chosenByDataset = new Map();
+    let checks = [], fingerprint = '', lastId = '', chosenByDataset = new Map(), pairChoices = new Map();
     const current = () => state.datasets.find(d => d.id === ds.value);
     const filter = analysisFilter(() => { const d = current(); return d?.kind === 'rectangular' ? { d, key: d.id } : null; }, run);
     function refresh() { const old = ds.value; ds.replaceChildren(...state.datasets.map(d => (0, dom_js_1.el)('option', { value: d.id }, d.name))); if (state.datasets.some(d => d.id === old))
@@ -13763,11 +14008,12 @@ function datasetForm() {
         run();
         return;
     } const selected = chosenByDataset.get(d.id); for (const c of d.columns) {
-        const box = (0, dom_js_1.el)('input', { type: 'checkbox', value: c.id, checked: selected ? selected.has(c.id) : true });
+        const box = (0, dom_js_1.el)('input', { type: 'checkbox', value: c.id, checked: selected ? selected.has(c.id) : d.columns.length <= config.explorerVariableThreshold });
         box.addEventListener('change', () => { remember(); run(); });
         checks.push(box);
         choices.append((0, dom_js_1.el)('label', { class: 'candidate' }, box, c.name + ' (' + (c.level === 'scale' ? 'Quantitative' : c.level) + ')'));
-    } filter.refresh(); run(); }
+    } hint.textContent = d.columns.length > config.explorerVariableThreshold ? 'Large datasets start with none selected. Choose variables to explore.' : ''; const section = choices.closest('details'); if (section && hint.textContent && !checks.some(b => b.checked))
+        section.open = true; filter.refresh(); run(); }
     function remember() { if (current())
         chosenByDataset.set(ds.value, new Set(checks.filter(c => c.checked).map(c => c.value))); }
     function setAll(yes) { checks.forEach(c => c.checked = yes); remember(); run(); }
@@ -13781,17 +14027,23 @@ function datasetForm() {
             out.append((0, dom_js_1.el)('p', {}, 'Open or create a dataset first.'));
             return;
         }
+        if (!checks.some(c => c.checked)) {
+            out.append((0, dom_js_1.panel)('Dataset overview', (0, dom_js_1.el)('p', {}, 'Choose one or more variables to explore ' + d.name + '.')));
+            return;
+        }
         try {
-            const f = filter.get(), o = (0, dataset_explorer_js_1.datasetOverview)(d, checks.filter(c => c.checked).map(c => c.value), f), p = (0, dom_js_1.panel)('Dataset overview', (0, dom_js_1.el)('p', { class: 'muted' }, d.name + ' · ' + (d.kind === 'rectangular' ? 'Observation table' : 'Independent lists') + ' · ' + d.source), (0, dom_js_1.el)('p', {}, `${o.rows.length} of ${o.columns} variables selected. ` + (o.retainedRows === null ? 'List lengths may differ; rows are not matched.' : `${o.retainedRows} of ${o.originalRows} observations retained; ${o.filterExcluded} filtered out (${o.filterIndeterminate} indeterminate).`)), (0, dom_js_1.el)('div', { class: 'metrics' }, metric('Cells examined', o.total), metric('Missing cells', o.missing), metric('Invalid numeric cells', o.invalid)), (0, dom_js_1.table)(['Variable', 'Type', 'Units', 'Valid', 'Missing', 'Invalid', 'Distinct', 'Explore'], o.rows.map(r => [r.name, r.level === 'scale' ? 'Quantitative' : r.level, r.unit || '—', r.valid, r.missing, r.invalid, r.unique, r.level === 'identifier' || !available('explore.variable') ? '—' : (0, dom_js_1.button)('Explore ' + r.name, () => { comparisonSelection.add(d.id + '|' + r.id); if (f)
+            const f = filter.get(), o = (0, dataset_explorer_js_1.datasetOverview)(d, checks.filter(c => c.checked).map(c => c.value), f), p = (0, dom_js_1.panel)('Dataset overview', (0, dom_js_1.el)('p', { class: 'muted' }, d.name + ' · ' + (d.kind === 'rectangular' ? 'Observation table' : 'Independent lists') + ' · ' + d.source), (0, dom_js_1.el)('p', {}, `${o.rows.length} of ${o.columns} variables selected. ` + (o.retainedRows === null ? 'List lengths may differ; rows are not matched.' : `${o.retainedRows} of ${o.originalRows} observations retained; ${o.filterExcluded} filtered out (${o.filterIndeterminate} indeterminate).`)), (0, dom_js_1.el)('div', { class: 'metrics' }, metric(d.kind === 'rectangular' ? 'Observations' : 'Independent lists', d.kind === 'rectangular' ? o.retainedRows : o.rows.length), metric('Quantitative variables', o.rows.filter(r => r.level === 'scale').length), metric('Categorical variables', o.rows.filter(r => ['nominal', 'ordinal'].includes(r.level)).length)), o.missing || o.invalid ? warning(`${o.missing} missing and ${o.invalid} invalid numerical cells in the selected variables. See Assess Data Quality for details.`) : (0, dom_js_1.el)('p', { class: 'muted' }, 'No missing or invalid values in the selected variables.'), (0, dom_js_1.table)(['Variable', 'Type', 'Units', 'Explore'], o.rows.map(r => [r.name, explorerType(r.level), r.unit || '—', r.level === 'identifier' || !available('explore.variable') ? '—' : (0, dom_js_1.button)('Explore ' + r.name, () => { comparisonSelection.add(d.id + '|' + r.id); if (f)
                     comparisonFilters.set(d.id, f);
                 else
                     comparisonFilters.delete(d.id); comparisonExpanded.set(d.id, true); openFeature('explore.variable'); refreshAnalysis?.(); })])));
+            appendDefined(p, details('Selected-variable data details', (0, dom_js_1.el)('p', {}, `${o.total} cells examined; ${o.missing} missing; ${o.invalid} invalid numerical cells.`), (0, dom_js_1.table)(['Variable', 'Valid', 'Missing', 'Invalid', 'Distinct'], o.rows.map(r => [r.name, r.valid, r.missing, r.invalid, r.unique]))));
             if (f)
                 appendDefined(p, (0, dom_js_1.el)('p', { class: 'muted' }, 'Filter: ' + (0, filters_js_1.describeFilter)(d, f)));
             if (subsetLabel(d))
                 appendDefined(p, (0, dom_js_1.el)('p', { class: 'muted' }, subsetLabel(d)));
             out.append(p);
             const report = { dataset: d.name, revision: d.revision, kind: d.kind, filter: f ? (0, filters_js_1.describeFilter)(d, f) : null, filterDefinition: f ? structuredClone(f) : null, overview: { ...o, indices: undefined, rows: o.rows.map(({ values, ...r }) => r) }, sections: {} };
+            let sectionTarget = p;
             function lazy(title, build) { const content = (0, dom_js_1.el)('div'), section = details(title, content); let done = false; function load() { if (done)
                 return; done = true; try {
                 build(content);
@@ -13800,15 +14052,122 @@ function datasetForm() {
                 content.append(warning(e.message));
                 report.sections[title] = { unavailable: e.message };
             } } section.querySelector('summary').addEventListener('click', load); section.addEventListener('toggle', () => { if (section.open)
-                load(); }); appendDefined(p, section); if (expanded.has(title)) {
+                load(); }); appendDefined(sectionTarget, section); if (expanded.has(title)) {
                 section.open = true;
                 load();
             } }
+            lazy('Quantitative summaries', area => { const rows = o.rows.filter(r => r.stats); report.sections.quantitative = rows.map(({ id, name, valid, stats }) => ({ id, name, valid, ...stats })); area.append((0, dom_js_1.table)(['Variable', term('n', 'n'), term('Mean', 'mean'), term('SD', 'sd'), 'Minimum', term('Q1', 'quartiles'), term('Median', 'median'), term('Q3', 'quartiles'), 'Maximum'], rows.map(r => [r.name, r.valid, ...['mean', 'sd', 'min', 'q1', 'median', 'q3', 'max'].map(k => fmt(r.stats[k]))]))); if (!rows.length)
+                area.append((0, dom_js_1.el)('p', {}, 'No quantitative variables selected.')); });
+            lazy('Categorical summaries', area => { const rows = o.rows.filter(r => ['nominal', 'ordinal'].includes(r.level)); report.sections.categoricalSummaries = []; for (const r of rows) {
+                const s = (0, dataset_explorer_js_1.categorySummary)(r);
+                report.sections.categoricalSummaries.push({ name: r.name, ...s });
+                area.append((0, dom_js_1.el)('h3', {}, r.name), (0, dom_js_1.el)('p', { class: 'muted' }, `${s.n} valid; ${s.missing} missing.`), (0, dom_js_1.table)(['Category', term('Frequency', 'frequency'), term('Relative frequency', 'relative_frequency')], s.rows.slice(0, 100).map(x => [x.value, x.n, fmt(x.n / s.n)])));
+                if (s.rows.length > 100)
+                    area.append((0, dom_js_1.el)('p', {}, 'First 100 categories shown; the report includes all categories.'));
+            } if (!rows.length)
+                area.append((0, dom_js_1.el)('p', {}, 'No categorical variables selected.')); });
+            lazy('Distribution previews', area => { const rows = o.rows.filter(r => r.level !== 'identifier' && r.valid), grid = (0, dom_js_1.el)('div', { class: 'dataset-preview-grid' }), pageSize = 20; let page = 0; const status = (0, dom_js_1.el)('p', { class: 'muted' }), prev = (0, dom_js_1.button)('Previous variables', () => { page--; render(); }), next = (0, dom_js_1.button)('Next variables', () => { page++; render(); }); function render() { grid.replaceChildren(); const begin = page * pageSize; status.textContent = rows.length ? `Variables ${begin + 1}–${Math.min(rows.length, begin + pageSize)} of ${rows.length}.` : 'No eligible variables.'; prev.disabled = page === 0; next.disabled = begin + pageSize >= rows.length; for (const r of rows.slice(begin, begin + pageSize)) {
+                const card = (0, dom_js_1.el)('div', { class: 'dataset-preview-card' }, (0, dom_js_1.el)('h3', {}, r.name));
+                grid.append(card);
+                try {
+                    if (r.level === 'scale') {
+                        const g = { ...(0, engine_js_1.summary)(r.values), label: r.name };
+                        card.append((0, plots_js_2.histBox)([g], { frequency: 'count', modified: false }));
+                    }
+                    else {
+                        const s = (0, dataset_explorer_js_1.categorySummary)(r);
+                        if (s.rows.length <= 30)
+                            card.append((0, plots_js_2.barPlot)(s.rows));
+                        else
+                            card.append((0, dom_js_1.el)('p', {}, 'Too many categories for a readable preview.'));
+                    }
+                }
+                catch (e) {
+                    card.append(warning(e.message));
+                }
+            } } if (rows.length > pageSize)
+                area.append((0, dom_js_1.el)('div', { class: 'toolbar' }, prev, next), status); area.append(grid); render(); });
+            if (d.kind === 'rectangular') {
+                const advancedMatrices = [];
+                for (const [kind, title, explain] of [['numeric', 'Correlation matrix', 'Pearson r describes the direction and strength of a straight-line relationship. Values range from −1 to 1.'], ['categorical', 'Categorical association matrix', 'Cramér’s V describes the strength of association between two categorical variables. Values range from 0 to 1.'], ['mixed', 'Mixed-variable associations', 'Eta squared describes the fraction of quantitative variation accounted for by differences among category means. Values range from 0 to 1.']]) {
+                    if (kind === 'categorical' && (config.exploration.categoricalMatrix === false || config.exploration.cramersV === false) || kind === 'mixed' && (config.exploration.mixedMatrix === false || config.exploration.etaSquared === false))
+                        continue;
+                    const matrix = () => lazy(title, area => { const m = (0, dataset_explorer_js_1.associationMatrix)(d, o, kind); report.sections[kind === 'categorical' ? 'categoricalMatrix' : kind] = m; area.append((0, dom_js_1.el)('p', {}, explain + ' Each pair uses rows with valid values for both variables. Different pairs may use different numbers of rows. Click a value to inspect the pair; no hypothesis tests are performed.')); const drill = (0, dom_js_1.el)('div'); function inspect(i, j) { const a = d.columns.find(c => c.id === m.variables[i].id), b = d.columns.find(c => c.id === m.variables[j].id), r = (0, engine_js_1.relationship)(d, a, b, null, o.indices); drill.replaceChildren(relationshipDetail(r)); if (available('explore.relationship'))
+                        drill.append((0, dom_js_1.button)('Open in Response Explorer', () => { openFeature('explore.relationship'); relationshipTransfer?.(d.id, a.id, b.id, f); })); } area.append((0, dom_js_1.table)(['Variable', ...m.variables.map(v => v.name)], m.variables.map((v, i) => [v.name, ...m.cells[i].map((c, j) => { if (!c)
+                            return '—'; if (c.n === null)
+                            return c.measure; const b = (0, dom_js_1.button)(`${fmt(c.value)} (n=${c.n})`, () => inspect(i, j), 'matrix-cell'); b.setAttribute('aria-label', `${v.name} and ${m.variables[j].name}: ${c.measure} ${fmt(c.value)}, n=${c.n}`); if (c.value !== null)
+                            b.style.backgroundColor = c.value < 0 ? `rgba(202,103,53,${.10 + .40 * Math.abs(c.value)})` : `rgba(46,116,174,${.10 + .40 * Math.abs(c.value)})`; return b; })])), drill); if (m.variables.length < 2)
+                        area.append((0, dom_js_1.el)('p', {}, 'Select at least two eligible variables.')); });
+                    if (kind === 'numeric')
+                        matrix();
+                    else
+                        advancedMatrices.push(matrix);
+                    if (kind === 'numeric')
+                        lazy('Scatterplot matrix', area => { const m = o.rows.filter(r => r.level === 'scale'); if (m.length > 8)
+                            throw Error('Select at most eight quantitative variables for the scatterplot matrix.'); if (o.indices.length * m.length ** 2 > 100000)
+                            throw Error('Filter the data or select fewer variables for the scatterplot matrix.'); area.append((0, dom_js_1.el)('p', {}, 'Each graph uses rows with both measurements present. The diagonal identifies the variable; the upper triangle is omitted to avoid repeating plots.')); area.append((0, dom_js_1.table)(['Y / X', ...m.map(r => r.name)], m.map((r, i) => [r.name, ...m.map((s, j) => { if (i === j)
+                                return r.name; if (j > i)
+                                return '—'; const a = d.columns.find(c => c.id === s.id), b = d.columns.find(c => c.id === r.id), pair = (0, engine_js_1.relationship)(d, a, b, null, o.indices); return (0, dom_js_1.el)('div', { class: 'dataset-mini-plot', style: `width:${m.length <= 3 ? 340 : 240}px` }, (0, plots_js_2.scatter)(pair.points), (0, dom_js_1.el)('small', {}, `n = ${pair.n}`)); })]))); });
+                }
+                for (const [kind, title] of [['mixed', 'Comparative histograms and boxplots'], ['categorical', 'Contingency tables']])
+                    lazy(title, area => {
+                        const vars = o.rows.filter(r => r.level !== 'identifier'), pairs = [];
+                        if (vars.length > 100)
+                            throw Error('Select at most 100 variables to browse individual pairs.');
+                        for (let i = 0; i < vars.length; i++)
+                            for (let j = i + 1; j < vars.length; j++) {
+                                const a = vars[i], b = vars[j], n = Number(a.level === 'scale') + Number(b.level === 'scale');
+                                if (n === ({ mixed: 1, categorical: 0 })[kind])
+                                    pairs.push([a, b]);
+                            }
+                        if (!pairs.length) {
+                            area.append((0, dom_js_1.el)('p', {}, 'No eligible variable pairs.'));
+                            return;
+                        }
+                        const options = (0, dom_js_1.el)('div', { class: 'relationship-pair-options' }), results = (0, dom_js_1.el)('div'), pairKey = i => JSON.stringify([d.id, kind, ...pairs[i].map(v => v.id).sort()]), selected = new Set(pairs.map((_, i) => i).filter(i => pairChoices.get(pairKey(i)) ?? (pairs.length <= config.explorerPairThreshold))), pageSize = 40;
+                        let page = 0;
+                        const status = (0, dom_js_1.el)('p', { class: 'muted' }), prev = (0, dom_js_1.button)('Previous pairs', () => { page--; list(); }), next = (0, dom_js_1.button)('Next pairs', () => { page++; list(); });
+                        function updateStatus() { const begin = page * pageSize; status.textContent = `Pairs ${begin + 1}–${Math.min(pairs.length, begin + pageSize)} of ${pairs.length}; ${selected.size} selected across all pages.`; }
+                        function display(i, host) { host.hidden = !selected.has(i); if (host.hidden) {
+                            host.replaceChildren();
+                            return;
+                        } if (host.firstElementChild)
+                            return; const [a, b] = pairs[i]; try {
+                            if ([a, b].some(v => v.level !== 'scale' && v.unique > 100))
+                                throw Error('Select variables with at most 100 categories or filter the data before displaying this pair.');
+                            host.append(relationshipDetail((0, engine_js_1.relationship)(d, d.columns.find(c => c.id === a.id), d.columns.find(c => c.id === b.id), null, o.indices)));
+                        }
+                        catch (e) {
+                            host.append(warning(e.message));
+                        } }
+                        function list() { options.replaceChildren(); results.replaceChildren(); const begin = page * pageSize; updateStatus(); prev.disabled = page === 0; next.disabled = begin + pageSize >= pairs.length; for (let i = begin; i < Math.min(pairs.length, begin + pageSize); i++) {
+                            const [a, b] = pairs[i], label = a.name + ' × ' + b.name, host = (0, dom_js_1.el)('div', { class: 'dataset-pair-detail' }), box = (0, dom_js_1.el)('input', { type: 'checkbox', checked: selected.has(i), 'aria-label': 'Show pair: ' + label, onchange: () => { if (box.checked)
+                                    selected.add(i);
+                                else
+                                    selected.delete(i); pairChoices.set(pairKey(i), box.checked); display(i, host); updateStatus(); } });
+                            options.append((0, dom_js_1.el)('label', { class: 'candidate' }, box, label));
+                            results.append(host);
+                            display(i, host);
+                        } }
+                        area.append((0, dom_js_1.el)('p', {}, 'Small sets of pairs are selected initially; larger sets start unchecked. Check or uncheck pairs to control their details. Only pairs on the current page are displayed. Calculations use the same selected observations as the matrices.'), (0, dom_js_1.el)('div', { class: 'toolbar' }, prev, next, (0, dom_js_1.button)('Show all details', () => { pairs.forEach((_, i) => { selected.add(i); pairChoices.set(pairKey(i), true); }); list(); }), (0, dom_js_1.button)('Hide all details', () => { pairs.forEach((_, i) => pairChoices.set(pairKey(i), false)); selected.clear(); list(); })), status, options, results);
+                        list();
+                    });
+                if (advancedMatrices.length) {
+                    const extra = details('Additional association measures', (0, dom_js_1.el)('p', { class: 'muted' }, 'Optional numerical summaries of relationships involving categorical variables.'));
+                    p.append(extra);
+                    extra.open = config.exploration.showAdvancedSummary || expanded.has('Additional association measures') || expanded.has('Categorical association matrix') || expanded.has('Mixed-variable associations');
+                    sectionTarget = extra;
+                    advancedMatrices.forEach(build => build());
+                    sectionTarget = p;
+                }
+            }
+            else
+                appendDefined(p, (0, dom_js_1.el)('p', { class: 'muted' }, 'Association matrices and scatterplot matrices are unavailable for independent lists because corresponding positions do not necessarily belong to the same observation.'));
             lazy('Assess Data Quality', area => {
                 // Screen the whole selected dataset, with the same row filter as the explorer.
                 const quality = (0, dataset_explorer_js_1.datasetOverview)(d, d.columns.map(c => c.id), f), q = (0, dataset_explorer_js_1.duplicateRows)(d, quality), pct = (n, total) => total ? fmt(100 * n / total) + '%' : '—';
                 report.sections.quality = q;
-                area.append((0, dom_js_1.el)('p', {}, 'All variables in the selected dataset are screened. Missing means blank. Invalid numerical values cannot be read as numbers. Unusual or repeated observations are not necessarily mistakes.'), (0, dom_js_1.el)('div', { class: 'metrics' }, metric('Cells examined', quality.total), metric('Missing cells', quality.missing), metric('Invalid numerical cells', quality.invalid)), (0, dom_js_1.table)(['Variable', 'Valid', 'Missing', 'Missing %', 'Invalid', 'Invalid %'], quality.rows.map(r => [r.name, r.valid, r.missing, pct(r.missing, r.total), r.invalid, pct(r.invalid, r.total)])));
+                area.append((0, dom_js_1.el)('p', {}, 'All variables in the selected dataset are screened. Missing means blank. Invalid numerical values cannot be read as numbers. Unusual or repeated observations are not necessarily mistakes.'), (0, dom_js_1.el)('div', { class: 'metrics' }, metric('Cells examined', quality.total), metric('Missing cells', quality.missing), metric('Invalid numerical cells', quality.invalid)), (0, dom_js_1.table)(['Variable', 'Valid', 'Missing', 'Missing %', 'Invalid', 'Invalid %', 'Distinct'], quality.rows.map(r => [r.name, r.valid, r.missing, pct(r.missing, r.total), r.invalid, pct(r.invalid, r.total), r.unique])));
                 if (quality.indices) {
                     const bad = [];
                     let count = 0;
@@ -13826,60 +14185,7 @@ function datasetForm() {
                     area.append((0, dom_js_1.el)('p', {}, 'Independent lists do not share observation rows. Missing values are counted separately for each list. Duplicate rows are not defined.'));
                 area.append(details('Other observations', (0, dom_js_1.table)(['Variable', 'Observation'], quality.rows.filter(r => r.constant || r.possibleId || !r.valid).map(r => [r.name, [r.constant ? 'Constant' : '', r.possibleId ? 'Possible identifier' : '', !r.valid ? 'No valid values' : ''].filter(Boolean).join('; ')]))), (0, dom_js_1.button)('Create filtered dataset', () => filterDialog(d), 'primary'));
             });
-            lazy('Quantitative summaries', area => { const rows = o.rows.filter(r => r.stats); report.sections.quantitative = rows.map(({ id, name, valid, stats }) => ({ id, name, valid, ...stats })); area.append((0, dom_js_1.table)(['Variable', term('n', 'n'), term('Mean', 'mean'), term('SD', 'sd'), 'Minimum', term('Q1', 'quartiles'), term('Median', 'median'), term('Q3', 'quartiles'), 'Maximum'], rows.map(r => [r.name, r.valid, ...['mean', 'sd', 'min', 'q1', 'median', 'q3', 'max'].map(k => fmt(r.stats[k]))]))); if (!rows.length)
-                area.append((0, dom_js_1.el)('p', {}, 'No quantitative variables selected.')); });
-            lazy('Categorical summaries', area => { const rows = o.rows.filter(r => ['nominal', 'ordinal'].includes(r.level)); report.sections.categoricalSummaries = []; for (const r of rows) {
-                const s = (0, dataset_explorer_js_1.categorySummary)(r);
-                report.sections.categoricalSummaries.push({ name: r.name, ...s });
-                area.append((0, dom_js_1.el)('h3', {}, r.name), (0, dom_js_1.el)('p', { class: 'muted' }, `${s.n} valid; ${s.missing} missing.`), (0, dom_js_1.table)(['Category', term('Frequency', 'frequency'), term('Relative frequency', 'relative_frequency')], s.rows.slice(0, 100).map(x => [x.value, x.n, fmt(x.n / s.n)])));
-                if (s.rows.length > 100)
-                    area.append((0, dom_js_1.el)('p', {}, 'First 100 categories shown; the report includes all categories.'));
-            } if (!rows.length)
-                area.append((0, dom_js_1.el)('p', {}, 'No categorical variables selected.')); });
-            lazy('Distribution previews', area => { const rows = o.rows.filter(r => r.level !== 'identifier' && r.valid); const grid = (0, dom_js_1.el)('div', { class: 'dataset-preview-grid' }); area.append(grid); for (const r of rows.slice(0, 20)) {
-                const card = (0, dom_js_1.el)('div', { class: 'dataset-preview-card' }, (0, dom_js_1.el)('h3', {}, r.name));
-                grid.append(card);
-                try {
-                    if (r.level === 'scale') {
-                        const vals = r.values.map(model_js_1.numeric).filter(x => x !== null);
-                        const model = (0, graphs_js_1.graphModel)({ kind: 'histogram', samples: [{ label: r.name, values: vals, excluded: r.missing + r.invalid }], settings: { axis: 'shared', frequency: 'count', binMode: 'auto', binCount: 10, binWidth: 1, binStart: null, modified: false, reference: '', title: '', xLabel: r.name } });
-                        card.append((0, plots_js_1.standalonePlot)(model));
-                    }
-                    else {
-                        const s = (0, dataset_explorer_js_1.categorySummary)(r);
-                        if (s.rows.length <= 30)
-                            card.append((0, plots_js_2.barPlot)(s.rows));
-                        else
-                            card.append((0, dom_js_1.el)('p', {}, 'Too many categories for a readable preview.'));
-                    }
-                }
-                catch (e) {
-                    card.append(warning(e.message));
-                }
-            } if (rows.length > 20)
-                area.append((0, dom_js_1.el)('p', {}, 'First 20 variables shown. Select fewer variables to inspect the others.')); });
-            if (d.kind === 'rectangular') {
-                for (const [kind, title, explain] of [['numeric', 'Correlation matrix', 'Pearson r describes the direction and strength of a straight-line relationship. Values range from −1 to 1.'], ['categorical', 'Categorical association matrix', 'Cramér’s V describes the strength of association between two categorical variables. Values range from 0 to 1.'], ['mixed', 'Mixed-variable associations', 'Eta squared describes the fraction of quantitative variation accounted for by differences among category means. Values range from 0 to 1.']])
-                    lazy(title, area => { const m = (0, dataset_explorer_js_1.associationMatrix)(d, o, kind); report.sections[kind === 'categorical' ? 'categoricalMatrix' : kind] = m; area.append((0, dom_js_1.el)('p', {}, explain + ' Each pair uses rows with valid values for both variables. Different pairs may use different numbers of rows. Click a value to inspect the pair; no hypothesis tests are performed.')); const drill = (0, dom_js_1.el)('div'); function inspect(i, j) { const a = d.columns.find(c => c.id === m.variables[i].id), b = d.columns.find(c => c.id === m.variables[j].id), r = (0, engine_js_1.relationship)(d, a, b, null, o.indices); drill.replaceChildren((0, dom_js_1.el)('h3', {}, a.name + ' × ' + b.name), (0, dom_js_1.el)('p', {}, `${r.n} valid pairs; ${r.excluded} excluded after filtering.`), metric(r.measure, fmt(r.value), r.term)); if (r.points)
-                        drill.append(graphWithExport((0, plots_js_2.scatter)(r.points)));
-                    else if (r.groups)
-                        drill.append((0, dom_js_1.table)(['Group', 'n', 'Mean', 'SD'], r.groups.map(g => [g.label, g.n, fmt(g.mean), fmt(g.sd)])), graphWithExport((0, plots_js_2.histBox)(r.groups)));
-                    else
-                        drill.append((0, dom_js_1.table)(['Category', ...r.cols], r.rows.map((x, k) => [x, ...r.counts[k]]))); if (available('explore.relationship'))
-                        drill.append((0, dom_js_1.button)('Open in Relationship Explorer', () => { openFeature('explore.relationship'); relationshipTransfer?.(d.id, a.id, b.id, f); })); } area.append((0, dom_js_1.table)(['Variable', ...m.variables.map(v => v.name)], m.variables.map((v, i) => [v.name, ...m.cells[i].map((c, j) => { if (!c)
-                            return '—'; if (c.n === null)
-                            return c.measure; const b = (0, dom_js_1.button)(`${fmt(c.value)} (n=${c.n})`, () => inspect(i, j), 'matrix-cell'); b.setAttribute('aria-label', `${v.name} and ${m.variables[j].name}: ${c.measure} ${fmt(c.value)}, n=${c.n}`); if (c.value !== null)
-                            b.style.backgroundColor = c.value < 0 ? `rgba(202,103,53,${.10 + .40 * Math.abs(c.value)})` : `rgba(46,116,174,${.10 + .40 * Math.abs(c.value)})`; return b; })])), drill); if (m.variables.length < 2)
-                        area.append((0, dom_js_1.el)('p', {}, 'Select at least two eligible variables.')); });
-                lazy('Scatterplot matrix', area => { const m = o.rows.filter(r => r.level === 'scale'); if (m.length > 8)
-                    throw Error('Select at most eight quantitative variables for the scatterplot matrix.'); if (o.indices.length * m.length ** 2 > 100000)
-                    throw Error('Filter the data or select fewer variables for the scatterplot matrix.'); area.append((0, dom_js_1.el)('p', {}, 'Each graph uses rows with both measurements present. The diagonal identifies the variable; the upper triangle is omitted to avoid repeating plots.')); area.append((0, dom_js_1.table)(['Y / X', ...m.map(r => r.name)], m.map((r, i) => [r.name, ...m.map((s, j) => { if (i === j)
-                        return r.name; if (j > i)
-                        return '—'; const a = d.columns.find(c => c.id === s.id), b = d.columns.find(c => c.id === r.id), pair = (0, engine_js_1.relationship)(d, a, b, null, o.indices); return (0, dom_js_1.el)('div', { class: 'dataset-mini-plot', style: `width:${m.length <= 3 ? 340 : 240}px` }, (0, plots_js_2.scatter)(pair.points), (0, dom_js_1.el)('small', {}, `n = ${pair.n}`)); })]))); });
-            }
-            else
-                appendDefined(p, (0, dom_js_1.el)('p', { class: 'muted' }, 'Association matrices and scatterplot matrices are unavailable for independent lists because corresponding positions do not necessarily belong to the same observation.'));
-            appendDefined(p, (0, dom_js_1.el)('p', { class: 'muted' }, 'HTML export includes the overview, calculated sections and plots you have opened (up to 50 graphs). JSON and saved results retain the numerical report only.'), (0, dom_js_1.button)('Export dataset report (JSON)', () => (0, dom_js_1.download)('dataset-report.json', JSON.stringify(report, null, 2), 'application/json')), (0, dom_js_1.button)('Export dataset report (HTML)', guarded(() => { const plots = [...p.querySelectorAll('svg.plot')].slice(0, 50).map(svg => ({ label: svg.closest('.dataset-preview-card')?.querySelector('h3')?.textContent || svg.getAttribute('aria-label') || 'Graph', svg: (0, graph_export_js_1.svgText)(svg) })); (0, dom_js_1.download)('dataset-report.html', (0, report_html_js_1.datasetReportHTML)(report, fmt, plots), 'text/html'); })), config.showResultsWorkspace !== false && config.showSaveResultButtons !== false ? (0, dom_js_1.button)('Save result', () => { const snapshot = JSON.parse(JSON.stringify(report)); addResult({ type: 'datasetReport', title: 'Dataset Explorer — ' + d.name, report: snapshot }, [{ ...source(d), ...(f ? { filterDescription: (0, filters_js_1.describeFilter)(d, f) } : {}) }]); notice('Result saved to Saved Results.', 2000); }, 'primary') : null);
+            appendDefined(p, details('Export report', (0, dom_js_1.el)('p', { class: 'muted' }, 'HTML export includes the overview, calculated sections and plots you have opened (up to 50 graphs). JSON and saved results retain the numerical report only.'), (0, dom_js_1.button)('Export dataset report (JSON)', () => (0, dom_js_1.download)('dataset-report.json', JSON.stringify(report, null, 2), 'application/json')), (0, dom_js_1.button)('Export dataset report (HTML)', guarded(() => { const plots = [...p.querySelectorAll('svg.plot')].slice(0, 50).map(svg => ({ label: svg.closest('.dataset-preview-card')?.querySelector('h3')?.textContent || svg.getAttribute('aria-label') || 'Graph', svg: (0, graph_export_js_1.svgText)(svg) })); (0, dom_js_1.download)('dataset-report.html', (0, report_html_js_1.datasetReportHTML)(report, fmt, plots), 'text/html'); }))), config.showResultsWorkspace !== false && config.showSaveResultButtons !== false ? (0, dom_js_1.button)('Save result', () => { const snapshot = JSON.parse(JSON.stringify(report)); addResult({ type: 'datasetReport', title: 'Dataset Explorer — ' + d.name, report: snapshot }, [{ ...source(d), ...(f ? { filterDescription: (0, filters_js_1.describeFilter)(d, f) } : {}) }]); notice('Result saved to Saved Results.', 2000); }, 'primary') : null);
         }
         catch (e) {
             out.append(warning(e.message));
@@ -13894,9 +14200,32 @@ function datasetForm() {
         ds.replaceChildren(...state.datasets.map(x => (0, dom_js_1.el)('option', { value: x.id }, x.name)));
         ds.value = old;
     } };
-    return [(0, dom_js_1.panel)('Dataset Explorer', (0, dom_js_1.el)('p', {}, 'Get to know a dataset before choosing a statistical procedure. Select variables to include in the overview. Expand a section when you want more detail.'), field('Dataset', ds), filter.element, details('Variables to include', (0, dom_js_1.el)('div', { class: 'toolbar' }, (0, dom_js_1.button)('Select all variables', () => setAll(true)), (0, dom_js_1.button)('Clear variable selection', () => setAll(false))), choices), hint), out];
+    const selectionSection = details('Variables to include', (0, dom_js_1.el)('div', { class: 'toolbar' }, (0, dom_js_1.button)('Select all variables', () => setAll(true)), (0, dom_js_1.button)('Clear variable selection', () => setAll(false)), (0, dom_js_1.button)('Quantitative', () => { checks.forEach(b => b.checked = current()?.columns.find(c => c.id === b.value)?.level === 'scale'); remember(); run(); }), (0, dom_js_1.button)('Categorical', () => { checks.forEach(b => b.checked = ['nominal', 'ordinal'].includes(current()?.columns.find(c => c.id === b.value)?.level)); remember(); run(); })), choices);
+    selectionSection.open = !!hint.textContent;
+    return [(0, dom_js_1.panel)('Dataset Explorer', (0, dom_js_1.el)('p', {}, 'Get to know a dataset before choosing a statistical procedure. Select variables to include in the overview. Expand a section when you want more detail.'), field('Dataset', ds), filter.element, selectionSection, hint), out];
 }
-function relationshipForm() { const ds = (0, dom_js_1.select)(state.datasets.filter(d => d.kind === 'rectangular').map(d => [d.id, d.name])), focal = (0, dom_js_1.select)([]), candidateArea = (0, dom_js_1.el)('div'), positive = (0, dom_js_1.select)([]), positiveField = field('Positive class (higher score predicts this class)', positive, 'roc_auc'), boxType = (0, dom_js_1.select)([['standard', 'Standard (minimum to maximum)'], ['modified', 'Modified (identify outliers)']], 'standard'), out = (0, dom_js_1.el)('div'); let checks = []; const filter = analysisFilter(() => { const d = state.datasets.find(d => d.id === ds.value); return d ? { d, key: d.id } : null; }, () => { refreshPositive(); out.replaceChildren(); }); function refresh() { const d = state.datasets.find(d => d.id === ds.value), previous = focal.value; focal.replaceChildren(); filter.refresh(); if (!d) {
+function relationshipDetail(a, modified = false, { responsePlot = false, showAdvanced = config.exploration.showAdvancedSummary } = {}) { const p = (0, dom_js_1.panel)(`${a.response} × ${a.predictor}`, (0, dom_js_1.el)('p', {}, `${a.n} valid pairs; ${a.excluded} excluded (missing or invalid)`), a.level ? (0, dom_js_1.el)('p', { class: 'muted' }, 'Explanatory variable: ' + explorerType(a.level)) : null); const measure = advancedMeasureAllowed(a) ? metric(a.measure, fmt(a.value), a.term) : null; if (measure)
+    appendDefined(p, a.term === 'pearson' || showAdvanced || a.term === 'roc_auc' ? measure : details('Additional association measure', measure)); const magnitude = (0, interpretation_js_1.associationLabel)(a.value, a.term); if (config.exploration.strengthBenchmarks !== false && advancedMeasureAllowed(a) && magnitude && Number.isFinite(a.value))
+    appendDefined(p, details('Interpreting association strength', (0, dom_js_1.el)('p', {}, `Magnitude: ${magnitude.toLowerCase()} by conventional descriptive benchmarks (${a.term === 'pearson' ? '|r|: 0.1, 0.3, 0.5' : 'η²: 0.01, 0.06, 0.14'}). Context matters; these are not significance thresholds.`))); if (a.groups) {
+    const svg = (0, plots_js_2.histBox)(a.groups, { modified: modified });
+    appendDefined(p, (0, dom_js_1.table)(['Group', term('n', 'n'), term('Mean', 'mean'), term('SD', 'sd')], a.groups.map(g => [g.label, g.n, fmt(g.mean), fmt(g.sd)])), svg, details('Export graph', svgExport(svg)));
+    if (a.groups.length === 2) {
+        const [g, h] = a.groups;
+        appendDefined(p, (0, dom_js_1.el)('p', {}, `Mean difference (${g.label} − ${h.label}): ${fmt(g.mean - h.mean)}.`));
+    }
+}
+else if (a.points) {
+    const svg = responsePlot ? (0, plots_js_2.scatter)(a.points.map(([y, x]) => [x, y]), { xLabel: a.predictor, yLabel: a.response }) : (0, plots_js_2.scatter)(a.points);
+    appendDefined(p, term('Scatterplot', 'scatter'), svg, details('Export graph', svgExport(svg)));
+}
+else {
+    appendDefined(p, term('Cross-tabulation', 'cross_tab'), (0, dom_js_1.table)(['Response / explanatory', ...a.cols], a.rows.map((x, i) => [x, ...a.counts[i]])));
+    const rt = a.counts.map(r => r.reduce((s, v) => s + v, 0)), ct = a.cols.map((_, j) => a.counts.reduce((s, r) => s + r[j], 0));
+    for (const [title, denom] of [['Row percentages', (i, j) => rt[i]], ['Column percentages', (i, j) => ct[j]], ['Overall percentages', () => a.n]])
+        appendDefined(p, details(title, (0, dom_js_1.el)('p', {}, title === 'Row percentages' ? 'Each row adds to 100% (apart from rounding).' : title === 'Column percentages' ? 'Each column adds to 100% (apart from rounding).' : 'All cells together add to 100% (apart from rounding).'), (0, dom_js_1.table)(['Response / explanatory', ...a.cols], a.rows.map((x, i) => [x, ...a.counts[i].map((v, j) => denom(i, j) ? fmt(100 * v / denom(i, j)) + '%' : 'Undefined')]))));
+} return p; }
+function relationshipForm() { const ds = (0, dom_js_1.select)(state.datasets.filter(d => d.kind === 'rectangular').map(d => [d.id, d.name])), focal = (0, dom_js_1.select)([]), candidateArea = (0, dom_js_1.el)('div'), positive = (0, dom_js_1.select)([]), positiveField = field('Positive class (higher score predicts this class)', positive, 'roc_auc'), boxType = (0, dom_js_1.select)([['standard', 'Standard (minimum to maximum)'], ['modified', 'Modified (identify outliers)']], 'standard'), out = (0, dom_js_1.el)('div'), advancedSummary = (0, dom_js_1.el)('input', { type: 'checkbox', checked: config.exploration.showAdvancedSummary !== false }); let checks = []; const candidateChoices = new Map(), detailChoices = new Map(); let candidateKey = ''; const rememberCandidates = () => { if (candidateKey)
+    candidateChoices.set(candidateKey, new Set(checks.filter(b => b.checked).map(b => b.value))); }; const filter = analysisFilter(() => { const d = state.datasets.find(d => d.id === ds.value); return d ? { d, key: d.id } : null; }, () => { refreshPositive(); out.replaceChildren(); }); function refresh() { const d = state.datasets.find(d => d.id === ds.value), previous = focal.value; focal.replaceChildren(); filter.refresh(); if (!d) {
     candidateArea.replaceChildren();
     checks = [];
     refreshPositive();
@@ -13904,17 +14233,17 @@ function relationshipForm() { const ds = (0, dom_js_1.select)(state.datasets.fil
     return;
 } for (const c of d.columns.filter(c => c.level !== 'identifier'))
     focal.append((0, dom_js_1.el)('option', { value: c.id }, c.name)); if (d.columns.some(c => c.id === previous && c.level !== 'identifier'))
-    focal.value = previous; refreshCandidates(); } function refreshCandidates() { const d = state.datasets.find(d => d.id === ds.value); const r = d?.columns.find(c => c.id === focal.value), prev = new Map(checks.map(b => [b.value, b.checked])); checks = []; candidateArea.replaceChildren(); if (!r) {
+    focal.value = previous; refreshCandidates(); } function refreshCandidates() { const d = state.datasets.find(d => d.id === ds.value); const r = d?.columns.find(c => c.id === focal.value); candidateKey = r ? JSON.stringify([d.id, r.id]) : ''; const prev = candidateChoices.get(candidateKey); checks = []; candidateArea.replaceChildren(); if (!r) {
     refreshPositive();
     out.replaceChildren();
     return;
-} for (const c of d.columns.filter(c => c !== r && c.level !== 'identifier')) {
-    const box = (0, dom_js_1.el)('input', { type: 'checkbox', checked: prev.get(c.id) ?? true, value: c.id, onchange: () => out.replaceChildren() });
+} const eligible = d.columns.filter(c => c !== r && c.level !== 'identifier'); for (const c of eligible) {
+    const box = (0, dom_js_1.el)('input', { type: 'checkbox', checked: prev ? prev.has(c.id) : eligible.length + 1 <= config.explorerVariableThreshold, value: c.id, onchange: () => { rememberCandidates(); out.replaceChildren(); } });
     checks.push(box);
     candidateArea.append((0, dom_js_1.el)('label', { class: 'candidate' }, box, c.name + ' (' + (c.level === 'scale' ? 'Quantitative' : c.level) + ')'));
-} refreshPositive(); out.replaceChildren(); } function refreshPositive() { const d = state.datasets.find(d => d.id === ds.value), r = d?.columns.find(c => c.id === focal.value), prev = positive.value; positive.replaceChildren((0, dom_js_1.el)('option', { value: '' }, 'Do not calculate AUC')); positiveField.hidden = true; if (!r || r.level === 'scale')
+} refreshPositive(); out.replaceChildren(); } function refreshPositive() { const d = state.datasets.find(d => d.id === ds.value), r = d?.columns.find(c => c.id === focal.value), prev = positive.value; positive.replaceChildren((0, dom_js_1.el)('option', { value: '' }, 'Do not calculate AUC')); positiveField.hidden = true; if (config.exploration.rocAuc === false || !r || r.level === 'scale')
     return; try {
-    const sample = (0, filters_js_1.selectSample)(d, r.id, [filter.get()]), levels = (0, engine_js_1.frequencies)(sample.values).rows;
+    const sample = (0, filters_js_1.selectSample)(d, r.id, [filter.get()]), levels = (0, engine_js_1.frequencies)(sample.values, r).rows;
     if (levels.length === 2) {
         for (const l of levels)
             positive.append((0, dom_js_1.el)('option', { value: l.value }, l.value));
@@ -13923,9 +14252,10 @@ function relationshipForm() { const ds = (0, dom_js_1.select)(state.datasets.fil
         positiveField.hidden = false;
     }
 }
-catch { } } relationshipTransfer = (id, response, predictor, f) => { ds.value = id; refresh(); focal.value = response; refreshCandidates(); filter.set(f); refreshPositive(); checks.forEach(x => x.checked = x.value === predictor); run(); }; ds.onchange = refresh; focal.onchange = refreshCandidates; positive.onchange = () => out.replaceChildren(); boxType.onchange = () => { if (out.querySelector('svg'))
-    run(); }; refresh(); refreshAnalysis = () => { const id = ds.value; ds.replaceChildren(...state.datasets.filter(d => d.kind === 'rectangular').map(d => (0, dom_js_1.el)('option', { value: d.id }, d.name))); if (state.datasets.some(d => d.id === id))
-    ds.value = id; refresh(); out.replaceChildren(); }; function run() { out.replaceChildren(); try {
+catch { } } relationshipTransfer = (id, response, predictor, f) => { ds.value = id; refresh(); focal.value = response; refreshCandidates(); filter.set(f); refreshPositive(); checks.forEach(x => x.checked = x.value === predictor); rememberCandidates(); detailChoices.set(JSON.stringify([id, response, predictor]), true); run(); }; ds.onchange = refresh; focal.onchange = refreshCandidates; positive.onchange = () => out.replaceChildren(); advancedSummary.onchange = () => { const boxes = [...out.querySelectorAll('input')].filter(b => b.getAttribute('aria-label')?.startsWith('Show details:')); if (boxes.length)
+    run(boxes.map(b => b.checked)); }; boxType.onchange = () => { const boxes = [...out.querySelectorAll('input')].filter(b => b.getAttribute('aria-label')?.startsWith('Show details:')); if (boxes.length)
+    run(boxes.map(b => b.checked)); }; refresh(); refreshAnalysis = () => { const id = ds.value; ds.replaceChildren(...state.datasets.filter(d => d.kind === 'rectangular').map(d => (0, dom_js_1.el)('option', { value: d.id }, d.name))); if (state.datasets.some(d => d.id === id))
+    ds.value = id; refresh(); out.replaceChildren(); }; function run(previousDetails) { out.replaceChildren(); try {
     const d = state.datasets.find(d => d.id === ds.value);
     if (!d)
         throw Error('Load an observation table first. Independent lists cannot be paired automatically.');
@@ -13934,39 +14264,31 @@ catch { } } relationshipTransfer = (id, response, predictor, f) => { ds.value = 
         throw Error('Select a response variable.');
     const chosen = checks.filter(x => x.checked);
     if (!chosen.length)
-        throw Error('Select at least one candidate.');
+        throw Error('Select at least one explanatory variable.');
     const f = filter.get(), sample = (0, filters_js_1.selectRows)(d, [f]);
     if (!sample.included)
         throw Error('No observations match the filter.');
-    const rs = chosen.map(x => { const c = d.columns.find(c => c.id === x.value); return { ...(0, engine_js_1.relationship)(d, r, c, positive.value, sample.indices), level: c.level }; });
-    const drill = (0, dom_js_1.el)('div');
-    function showDetail(a) { const p = (0, dom_js_1.panel)(`${a.response} × ${a.predictor}`, (0, dom_js_1.el)('p', {}, `${a.n} valid pairs; ${a.excluded} excluded`), metric(a.measure, fmt(a.value), a.term)); const magnitude = (0, interpretation_js_1.associationLabel)(a.value, a.term); if (magnitude && Number.isFinite(a.value))
-        appendDefined(p, (0, dom_js_1.el)('p', {}, `Magnitude: ${magnitude.toLowerCase()} by conventional descriptive benchmarks (${a.term === 'pearson' ? '|r|: 0.1, 0.3, 0.5' : 'η²: 0.01, 0.06, 0.14'}). Context matters; these are not significance thresholds.`)); if (a.groups) {
-        const svg = (0, plots_js_2.histBox)(a.groups, { modified: boxType.value === 'modified' });
-        appendDefined(p, (0, dom_js_1.table)(['Group', term('n', 'n'), term('Mean', 'mean'), term('SD', 'sd')], a.groups.map(g => [g.label, g.n, fmt(g.mean), fmt(g.sd)])), svg, svgExport(svg));
-        if (a.groups.length === 2) {
-            const [g, h] = a.groups;
-            appendDefined(p, (0, dom_js_1.el)('p', {}, `Mean difference (${g.label} − ${h.label}): ${fmt(g.mean - h.mean)}.`));
+    const rs = chosen.map(x => { const c = d.columns.find(c => c.id === x.value); return { ...(0, engine_js_1.relationship)(d, r, c, config.exploration.rocAuc === false ? null : positive.value, sample.indices), level: c.level }; });
+    const showMeasure = a => advancedMeasureAllowed(a) && (a.term === 'pearson' || advancedSummary.checked || a.term === 'roc_auc');
+    const drill = (0, dom_js_1.el)('div', { class: 'response-detail-grid' });
+    const detailChecks = [], detailPanels = [], detailKey = i => JSON.stringify([d.id, r.id, chosen[i].value]);
+    function toggleDetail(i) { const host = detailPanels[i], checked = detailChecks[i].checked; if (!checked)
+        host.replaceChildren(); if (checked && !host.firstElementChild) {
+        try {
+            host.append(relationshipDetail(rs[i], boxType.value === 'modified', { responsePlot: true, showAdvanced: advancedSummary.checked }));
         }
-    }
-    else if (a.points) {
-        const svg = (0, plots_js_2.scatter)(a.points);
-        appendDefined(p, term('Scatterplot', 'scatter'), svg, svgExport(svg));
-    }
-    else {
-        appendDefined(p, term('Cross-tabulation', 'cross_tab'), (0, dom_js_1.table)(['Response / explanatory', ...a.cols], a.rows.map((x, i) => [x, ...a.counts[i]])));
-        const rt = a.counts.map(r => r.reduce((s, v) => s + v, 0)), ct = a.cols.map((_, j) => a.counts.reduce((s, r) => s + r[j], 0));
-        for (const [title, denom] of [['Row percentages', (i, j) => rt[i]], ['Column percentages', (i, j) => ct[j]], ['Overall percentages', () => a.n]])
-            appendDefined(p, details(title, (0, dom_js_1.el)('p', {}, title === 'Row percentages' ? 'Each row adds to 100% (apart from rounding).' : title === 'Column percentages' ? 'Each column adds to 100% (apart from rounding).' : 'All cells together add to 100% (apart from rounding).'), (0, dom_js_1.table)(['Response / explanatory', ...a.cols], a.rows.map((x, i) => [x, ...a.counts[i].map((v, j) => denom(i, j) ? fmt(100 * v / denom(i, j)) + '%' : 'Undefined')]))));
-    } drill.replaceChildren(p); }
-    out.append((0, dom_js_1.panel)('Relationship overview', subsetLabel(d) ? (0, dom_js_1.el)('p', { class: 'muted' }, subsetLabel(d)) : null, f ? (0, dom_js_1.el)('p', { class: 'muted' }, 'Filter: ' + (0, filters_js_1.describeFilter)(d, f) + ' — ' + sample.included + ' of ' + sample.total + ' observations match; ' + sample.excluded + ' filtered out (' + sample.missing + ' indeterminate). Pairwise exclusions below are additional.' + outlierReport(sample)) : null, (0, dom_js_1.el)('p', {}, 'These results describe the relationship between the response and each candidate separately. Different measures have different meanings, so do not rank their numbers as if they used the same scale.'), (0, dom_js_1.table)(['Candidate', 'Level', term('n', 'n'), 'Excluded', 'Measure', 'Estimate', 'Detail'], rs.map(a => [a.predictor, a.level === 'scale' ? 'Quantitative' : a.level, a.n, a.excluded, term(a.measure, a.term), fmt(a.value), (0, dom_js_1.button)('Inspect', () => showDetail(a))]))), drill);
-    if (rs.length)
-        showDetail(rs[0]);
+        catch (e) {
+            host.append(warning(e.message));
+        }
+    } host.hidden = !checked; }
+    function showAll(value) { detailChecks.forEach((b, i) => { b.checked = value; detailChoices.set(detailKey(i), value); toggleDetail(i); }); }
+    out.append((0, dom_js_1.panel)('Relationship overview', subsetLabel(d) ? (0, dom_js_1.el)('p', { class: 'muted' }, subsetLabel(d)) : null, f ? (0, dom_js_1.el)('p', { class: 'muted' }, 'Filter: ' + (0, filters_js_1.describeFilter)(d, f) + ' — ' + sample.included + ' of ' + sample.total + ' observations match; ' + sample.excluded + ' filtered out (' + sample.missing + ' indeterminate). Pairwise exclusions below are additional.' + outlierReport(sample)) : (0, dom_js_1.el)('p', { class: 'muted' }, `${sample.total} observations before excluding missing or invalid pairs.`), (0, dom_js_1.el)('p', {}, 'Compare each explanatory variable with the response. Use the graphs to understand the relationship. Different association measures are not directly comparable.'), (0, dom_js_1.el)('div', { class: 'toolbar' }, (0, dom_js_1.button)('Show all details', () => showAll(true)), (0, dom_js_1.button)('Hide all details', () => showAll(false))), (0, dom_js_1.table)(['Show details', 'Explanatory variable', term('n', 'n'), 'Measure', 'Estimate'], rs.map((a, i) => { const box = (0, dom_js_1.el)('input', { type: 'checkbox', checked: Array.isArray(previousDetails) ? !!previousDetails[i] : detailChoices.get(detailKey(i)) ?? (rs.length <= config.explorerRelationshipThreshold), 'aria-label': 'Show details: ' + a.predictor, onchange: () => { detailChoices.set(detailKey(i), box.checked); toggleDetail(i); } }); detailChecks.push(box); const host = (0, dom_js_1.el)('div', { class: 'relationship-detail' + (a.points ? ' response-scatter-detail' : ''), hidden: !box.checked }); detailPanels.push(host); drill.append(host); return [box, a.predictor, (0, dom_js_1.el)('span', { title: `${a.excluded} missing or invalid pairs excluded` }, String(a.n), a.excluded ? (0, dom_js_1.el)('small', { class: 'pair-exclusion' }, ` (${a.excluded} excluded)`) : null), showMeasure(a) ? term(a.measure, a.term) : relationshipMeasure(a), showMeasure(a) ? fmt(a.value) : '—']; }))), drill);
+    detailChecks.forEach((_, i) => toggleDetail(i));
 }
 catch (e) {
     out.append(warning(e.message));
-} } return [(0, dom_js_1.panel)(term('Relationship Explorer', 'relationship'), (0, dom_js_1.el)('p', {}, 'Use an observation table (one row per observation). Check that the variable types are correct in Variable View. Multiple measurements of the same person may be related rather than independent.'), (0, dom_js_1.el)('div', { class: 'form-grid' }, field('Dataset', ds), field('Response variable', focal), positiveField, field('Boxplot type', boxType, 'graph_boxplot')), filter.element, (0, dom_js_1.el)('p', {}, 'Candidate explanatory variables'), candidateArea, (0, dom_js_1.el)('div', { class: 'toolbar' }, (0, dom_js_1.button)('Select all', () => { checks.forEach(x => x.checked = true); out.replaceChildren(); }), (0, dom_js_1.button)('Select none', () => { checks.forEach(x => x.checked = false); out.replaceChildren(); }), (0, dom_js_1.button)('Explore relationships', run, 'primary'))), out]; }
-function welcome() { return (0, dom_js_1.panel)('Choose a procedure', (0, dom_js_1.el)('p', {}, 'Use the menus to enter or explore data, draw graphs, find probabilities, estimate population values with confidence intervals, or test a claim.'), (0, dom_js_1.el)('div', { class: 'toolbar' }, available('prob.normal') ? (0, dom_js_1.button)('Normal calculator', () => openFeature('prob.normal')) : null, available('test.mean.one.t') ? (0, dom_js_1.button)('One-sample t test', () => openFeature('test.mean.one.t')) : null, available('explore.relationship') ? (0, dom_js_1.button)('Relationship Explorer', () => openFeature('explore.relationship')) : null)); }
+} } return [(0, dom_js_1.panel)(term('Response Explorer', 'relationship'), (0, dom_js_1.el)('p', {}, 'Use an observation table (one row per observation). Check that the variable types are correct in Variable View. Multiple measurements of the same person may be related rather than independent.'), (0, dom_js_1.el)('div', { class: 'form-grid' }, field('Dataset', ds), field('Response variable', focal, 'response_variable')), filter.element, (0, dom_js_1.el)('p', {}, term('Explanatory variables', 'explanatory_variable'), ' (large sets start unchecked)'), candidateArea, (0, dom_js_1.el)('div', { class: 'toolbar' }, (0, dom_js_1.button)('Select all', () => { checks.forEach(x => x.checked = true); rememberCandidates(); out.replaceChildren(); }), (0, dom_js_1.button)('Select none', () => { checks.forEach(x => x.checked = false); rememberCandidates(); out.replaceChildren(); }), (0, dom_js_1.button)('Quantitative', () => { const d = state.datasets.find(d => d.id === ds.value); checks.forEach(b => b.checked = d?.columns.find(c => c.id === b.value)?.level === 'scale'); rememberCandidates(); out.replaceChildren(); }), (0, dom_js_1.button)('Categorical', () => { const d = state.datasets.find(d => d.id === ds.value); checks.forEach(b => b.checked = ['nominal', 'ordinal'].includes(d?.columns.find(c => c.id === b.value)?.level)); rememberCandidates(); out.replaceChildren(); }), (0, dom_js_1.button)('Explore relationships', () => run(), 'primary')), details('Graph settings', field('Boxplot type', boxType, 'graph_boxplot')), details('Advanced association options', (0, dom_js_1.el)('label', { class: 'advanced-association-choice' }, advancedSummary, ' Show advanced association estimates in summary'), positiveField)), out]; }
+function welcome() { return (0, dom_js_1.panel)('Choose a procedure', (0, dom_js_1.el)('p', {}, 'Use the menus to enter or explore data, draw graphs, find probabilities, estimate population values with confidence intervals, or test a claim.'), (0, dom_js_1.el)('div', { class: 'toolbar' }, available('prob.normal') ? (0, dom_js_1.button)('Normal calculator', () => openFeature('prob.normal')) : null, available('test.mean.one.t') ? (0, dom_js_1.button)('One-sample t test', () => openFeature('test.mean.one.t')) : null, available('explore.relationship') ? (0, dom_js_1.button)('Response Explorer', () => openFeature('explore.relationship')) : null)); }
 const assumptionH1 = method => assumption_tests_js_1.assumptionMethods[method].kind === 'normality' ? 'The population distribution is not normal.' : method.endsWith('bartlett') ? 'Not all population variances are equal.' : 'At least two population spreads differ (as assessed by absolute deviations).';
 function formalAssessment(groups, kind, residuals = false) { const ids = Object.keys(assumption_tests_js_1.assumptionMethods).filter(id => assumption_tests_js_1.assumptionMethods[id].kind === kind && !id.endsWith('.qq') && available(id) && groups.every(g => Array.isArray(g.values))); if (!ids.length)
     return null; const body = (0, dom_js_1.el)('div'), section = details(kind === 'normality' ? 'Formal normality tests' : 'Formal tests of equality of variances', body); let done = false; section.addEventListener('toggle', () => { if (!section.open || done)
@@ -14307,13 +14629,13 @@ function openFeature(id) {
             t.replaceChildren(...(0, lln_js_1.llnForm)({ field, number, help, svgExport }));
             break;
         case 'simulate.robustness':
-            t.replaceChildren(...(0, robustness_js_1.robustnessForm)({ field, number, svgExport, populationContext }));
+            t.replaceChildren(...(0, robustness_js_1.robustnessForm)({ field, number, svgExport, populationContext, defaultAlpha: config.significanceLevel }));
             break;
         case 'simulate.hypothesis':
-            t.replaceChildren(...(0, hypothesis_simulation_js_1.hypothesisSimulationForm)({ field, number, svgExport, populationContext }));
+            t.replaceChildren(...(0, hypothesis_simulation_js_1.hypothesisSimulationForm)({ field, number, svgExport, populationContext, defaultAlpha: config.significanceLevel }));
             break;
         case 'simulate.coverage':
-            t.replaceChildren(...(0, coverage_js_1.coverageForm)({ field, number, help, svgExport, populationContext }));
+            t.replaceChildren(...(0, coverage_js_1.coverageForm)({ field, number, help, svgExport, populationContext, defaultConfidence: config.confidenceLevel }));
             break;
         case 'simulate.clt':
             t.replaceChildren(...(0, clt_js_1.cltForm)({ field, number, help, svgExport, populationContext }));

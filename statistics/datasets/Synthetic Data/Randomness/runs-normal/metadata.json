@@ -1,0 +1,17 @@
+{
+  "csvHash": "46a4e16702d2ca7a6044388a852b70c4afd3d623154399d1252c39c42d335bba",
+  "id": "runs-normal",
+  "name": "Independent normal observations",
+  "category": "Randomness · synthetic sequences",
+  "type": "observationTable",
+  "rows": 100,
+  "variableCount": 2,
+  "variables": {
+    "Order": {
+      "measurementLevel": "identifier"
+    },
+    "Outcome": {
+      "measurementLevel": "scale"
+    }
+  }
+}

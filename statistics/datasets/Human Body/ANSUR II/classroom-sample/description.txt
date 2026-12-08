@@ -1,0 +1,40 @@
+ANSUR II – Body Measurements (400)
+
+The U.S. Army’s 2012 anthropometric survey measured personnel during 2010–2012 to inform the design and sizing of equipment. It covers the Regular Army, Army National Guard and Army Reserve. The public working files contain 1,986 female and 4,082 male participants. Each row here represents one person.
+
+This classroom file contains 200 randomly selected participants from each file, without replacement, using Python random.Random(2012), female file first, then male, followed by a shuffle of the combined rows. Equal group sizes aid comparisons but are not the original gender proportions. These are not a representative sample of U.S. civilians; avoid generalizing estimates to all adults.
+
+Official government source and documentation:
+https://ph.health.mil/topics/workplacehealth/ergo/Pages/Anthropometric-Database.aspx
+Army public release announcement: https://www.army.mil/article/188601/for_good_measure_natick_releases_raw_data_from_army_wide_anthropometric_survey
+Additional documentation and mirror: https://www.openlab.psu.edu/datasets/ansur2/
+See the Army methods and summary statistics report NATICK/TR-15/007 for precise measurement protocols.
+
+Units: All length and circumference measurements are in centimeters; measured and reported weights are in kilograms. The original weightkg field contains tenths of kilograms, not kilograms. Original self-reported inches and pounds have been converted to metric units, with reported weight rounded to 0.01 kg. CSV headers for converted measurements indicate their metric units. Original source variable names are recorded in metadata.json. Workbench displays readable variable names. Age is in years. A reported zero weight is blank if present; unusual reported heights are retained for classroom data-quality investigations.
+
+Variables (classroom CSV header — display name):
+Gender — Gender: Gender recorded by the survey. Female or Male.
+Age — Age: Age at the time of the survey, in years.
+WritingPreference — Writing preference: Preferred hand for writing: right, left, or either (no preference).
+Component — Army component: Military component: Regular Army, Army National Guard, or Army Reserve.
+Branch — Army branch: Broad occupational branch group: Combat Arms, Combat Support, or Combat Service Support.
+stature_cm — Height (cm): Standing height from the floor to the top of the head.
+weight_kg — Weight (kg): Measured body mass. The original weightkg field is in tenths of a kilogram; divided by 10.
+span_cm — Arm span (cm): Horizontal distance between the tips of the middle fingers with arms extended sideways.
+sittingheight_cm — Sitting height (cm): Vertical distance from the seat surface to the top of the head while sitting upright.
+handlength_cm — Hand length (cm): Length from the wrist landmark to the tip of the middle finger.
+handbreadth_cm — Hand breadth (cm): Width of the hand across the knuckles, excluding the thumb.
+footlength_cm — Foot length (cm): Distance from the back of the heel to the tip of the longest toe.
+footbreadthhorizontal_cm — Foot breadth (cm): Horizontal width across the broadest region of the forefoot.
+wristcircumference_cm — Wrist circumference (cm): Girth around the wrist at the wrist landmark.
+headcircumference_cm — Head circumference (cm): Girth around the head at the specified forehead and rear-head landmarks.
+earlength_cm — Ear length (cm): Length of the external ear from its upper to lower extremity.
+chestcircumference_cm — Chest circumference (cm): Girth of the torso at the survey’s chest measurement level.
+waistcircumference_cm — Waist circumference (cm): Girth of the torso at the survey’s waist measurement level.
+neckcircumference_cm — Neck circumference (cm): Girth around the neck at the specified neck measurement level.
+hipbreadth_cm — Hip breadth standing (cm): Horizontal width across the hips while standing.
+hipbreadthsitting_cm — Hip breadth sitting (cm): Horizontal width across the hips and thighs while seated.
+reported_height_cm — Reported height (cm): Self-reported height, originally in inches; multiplied by 2.54. Compare with measured height.
+reported_weight_kg — Reported weight (kg): Self-reported weight, originally in pounds; multiplied by 0.45359237 and rounded to 0.01 kg. Zero is not a plausible adult body weight; treated as missing if present.
+
+Suggested investigations: Compare height with arm span using matched pairs; compare measured and reported height and weight; predict height using hand or foot length; compare hip breadth and other body dimensions by gender; examine writing preference and military component with contingency tables; examine within-group versus combined correlations.

@@ -1,0 +1,17 @@
+{
+  "csvHash": "23a7718ab73446e1b0576369d2c7a3356696267eb3d8c21e7c49d8121a3eb913",
+  "id": "runs-alternating-coin",
+  "name": "Alternating coin outcomes",
+  "category": "Randomness · synthetic sequences",
+  "type": "observationTable",
+  "rows": 100,
+  "variableCount": 2,
+  "variables": {
+    "Order": {
+      "measurementLevel": "identifier"
+    },
+    "Outcome": {
+      "measurementLevel": "nominal"
+    }
+  }
+}

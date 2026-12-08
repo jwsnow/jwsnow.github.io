@@ -10,21 +10,31 @@ factories["core/profile.js"] = function (require, exports, module) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.applyProfile = applyProfile;
 exports.validateProfile = validateProfile;
+exports.mergeProfiles = mergeProfiles;
 // Profiles are deployment preferences, not access controls. Unknown settings survive editing.
 function applyProfile(features, p, config) { const order = Array.isArray(p.featureOrder) ? p.featureOrder : [], rank = new Map(order.map((id, i) => [id, i])); return features.map((f, i) => ({ ...f, prominence: (config.showSimulateMenu === false && f.menu === 'Simulate' || config.showResultsWorkspace === false && f.id.startsWith('results.') || config.showBootstrapIntervals === false && f.id === 'interval.multiple') ? 'hidden' : ['primary', 'additional', 'hidden'].includes(p.features?.[f.id]) ? p.features[f.id] : f.prominence, _order: rank.has(f.id) ? rank.get(f.id) : order.length + i })).sort((a, b) => a._order - b._order).map(({ _order, ...f }) => f); }
 function validateProfile(p) { if (!p || typeof p !== 'object' || Array.isArray(p))
     throw Error('Expected a JSON object.'); for (const k of ['showResultsWorkspace', 'showSaveResultButtons', 'showDevelopmentDatasets', 'showBootstrapIntervals', 'showSimulateMenu'])
     if (k in p && typeof p[k] !== 'boolean')
-        throw Error(k + ' must be true or false.'); for (const k of ['dataTools', 'help', 'hypothesisTests', 'features'])
+        throw Error(k + ' must be true or false.'); for (const k of ['dataTools', 'help', 'hypothesisTests', 'exploration', 'features'])
     if (k in p && (!p[k] || typeof p[k] !== 'object' || Array.isArray(p[k])))
-        throw Error(k + ' must be an object.'); for (const [k, v] of Object.entries(p.features || {}))
+        throw Error(k + ' must be an object.'); for (const [k, v] of Object.entries(p.exploration || {}))
+    if (['categoricalMatrix', 'mixedMatrix', 'cramersV', 'etaSquared', 'rocAuc', 'strengthBenchmarks', 'showAdvancedSummary', 'showVariableFilterControls'].includes(k) && typeof v !== 'boolean')
+        throw Error(k + ' must be true or false.'); for (const [k, v] of Object.entries(p.features || {}))
     if (!['primary', 'additional', 'hidden'].includes(v))
         throw Error('Invalid prominence for ' + k); if ('featureOrder' in p && (!Array.isArray(p.featureOrder) || p.featureOrder.some(x => typeof x !== 'string') || new Set(p.featureOrder).size !== p.featureOrder.length))
     throw Error('featureOrder must contain unique feature IDs.'); if ('decimalPlaces' in p && (!Number.isInteger(p.decimalPlaces) || p.decimalPlaces < 1 || p.decimalPlaces > 10))
     throw Error('Decimal places must be 1–10.'); if ('pageSize' in p && (!Number.isInteger(p.pageSize) || p.pageSize < 10 || p.pageSize > 200))
     throw Error('Page size must be 10–200.'); for (const k of ['confidenceLevel', 'significanceLevel'])
     if (k in p && !(typeof p[k] === 'number' && p[k] > 0 && p[k] < 1))
-        throw Error(k + ' must be between 0 and 1.'); return p; }
+        throw Error(k + ' must be between 0 and 1.'); for (const k of ["explorerVariableThreshold", "explorerRelationshipThreshold", "explorerPairThreshold"])
+    if (k in p && (!Number.isInteger(p[k]) || p[k] < 0 || p[k] > 100))
+        throw Error(k + " must be an integer from 0 to 100."); return p; }
+// Merge explicit older profile preferences over the current release profile.
+function mergeProfiles(current, previous) { validateProfile(current); validateProfile(previous); const merged = { ...current, ...previous }; for (const k of ['dataTools', 'help', 'hypothesisTests', 'exploration', 'features'])
+    if (current[k] || previous[k])
+        merged[k] = { ...current[k], ...previous[k] }; if (current.featureOrder || previous.featureOrder)
+    merged.featureOrder = [...new Set([...(previous.featureOrder || []), ...(current.featureOrder || [])])]; return validateProfile(merged); }
 
 };
 
@@ -106,6 +116,13 @@ exports.fallbackFeatures = [
         "prominence": "primary"
     },
     {
+        "id": "explore.dataset",
+        "title": "Dataset Explorer",
+        "menu": "Explore",
+        "status": "implemented",
+        "prominence": "primary"
+    },
+    {
         "id": "explore.variable",
         "title": "Variable Explorer",
         "menu": "Explore",
@@ -114,7 +131,7 @@ exports.fallbackFeatures = [
     },
     {
         "id": "explore.relationship",
-        "title": "Relationship Explorer",
+        "title": "Response Explorer",
         "menu": "Explore",
         "status": "implemented",
         "prominence": "primary"
@@ -129,13 +146,6 @@ exports.fallbackFeatures = [
     {
         "id": "explore.randomness",
         "title": "Assess Randomness",
-        "menu": "Explore",
-        "status": "implemented",
-        "prominence": "primary"
-    },
-    {
-        "id": "explore.dataset",
-        "title": "Dataset Explorer",
         "menu": "Explore",
         "status": "implemented",
         "prominence": "primary"
@@ -219,7 +229,7 @@ exports.fallbackFeatures = [
     },
     {
         "id": "graph.qq",
-        "title": "Normal quantile (Q\u2013Q) plot",
+        "title": "Normal quantile (Q–Q) plot",
         "menu": "Graphs",
         "status": "implemented",
         "prominence": "primary"
@@ -415,7 +425,7 @@ exports.fallbackFeatures = [
     },
     {
         "id": "test.proportion.paired.mcnemar",
-        "title": "McNemar\u2019s test",
+        "title": "McNemar’s test",
         "menu": "Tests",
         "status": "implemented",
         "prominence": "primary"
@@ -471,7 +481,7 @@ exports.fallbackFeatures = [
     },
     {
         "id": "test.mean.two.welch",
-        "title": "Welch\u2019s t-test",
+        "title": "Welch’s t-test",
         "menu": "Tests",
         "status": "implemented",
         "prominence": "primary"
@@ -499,7 +509,7 @@ exports.fallbackFeatures = [
     },
     {
         "id": "test.median.two.ranksum",
-        "title": "Mann\u2013Whitney (Wilcoxon rank-sum) test",
+        "title": "Mann–Whitney (Wilcoxon rank-sum) test",
         "menu": "Tests",
         "status": "implemented",
         "prominence": "primary"
@@ -576,7 +586,7 @@ exports.fallbackFeatures = [
     },
     {
         "id": "test.contingency.fisher",
-        "title": "Fisher\u2019s exact test",
+        "title": "Fisher’s exact test",
         "menu": "Tests",
         "status": "implemented",
         "prominence": "primary"
@@ -660,7 +670,7 @@ exports.fallbackFeatures = [
     },
     {
         "id": "test.anova.kruskal",
-        "title": "Kruskal\u2013Wallis test",
+        "title": "Kruskal–Wallis test",
         "menu": "Tests",
         "status": "implemented",
         "prominence": "primary"
@@ -765,21 +775,21 @@ exports.fallbackFeatures = [
     },
     {
         "id": "test.normality.shapiro",
-        "title": "Shapiro\u2013Wilk normality test",
+        "title": "Shapiro–Wilk normality test",
         "menu": "Tests",
         "status": "implemented",
         "prominence": "primary"
     },
     {
         "id": "test.normality.anderson",
-        "title": "Anderson\u2013Darling normality test",
+        "title": "Anderson–Darling normality test",
         "menu": "Tests",
         "status": "implemented",
         "prominence": "primary"
     },
     {
         "id": "test.normality.dagostino",
-        "title": "D\u2019Agostino\u2013Pearson normality test",
+        "title": "D’Agostino–Pearson normality test",
         "menu": "Tests",
         "status": "implemented",
         "prominence": "primary"
@@ -807,14 +817,14 @@ exports.fallbackFeatures = [
     },
     {
         "id": "test.spread.brown",
-        "title": "Brown\u2013Forsythe test",
+        "title": "Brown–Forsythe test",
         "menu": "Tests",
         "status": "implemented",
         "prominence": "primary"
     },
     {
         "id": "test.spread.fligner",
-        "title": "Fligner\u2013Killeen test",
+        "title": "Fligner–Killeen test",
         "menu": "Tests",
         "status": "implemented",
         "prominence": "primary"
@@ -891,11 +901,20 @@ async function loadConfig() {
         profile = 'elementary';
     }
     const p = await read('config/profiles/' + profile + '.json', {}, x => { (0, profile_js_1.validateProfile)(x); return true; });
-    const config = { showResultsWorkspace: true, showSaveResultButtons: true, showBootstrapIntervals: true, showSimulateMenu: true, ...defaults, ...p, dataTools: { compute: true, filter: true, ...defaults.dataTools, ...p.dataTools }, hypothesisTests: { showEffectSizes: true, showAssumptionChecks: true, showMethodComparisons: true, ...defaults.hypothesisTests, ...p.hypothesisTests }, help: { showInfoIcons: true, enableHoverHelp: true, ...defaults.help, ...p.help } };
+    const config = { showResultsWorkspace: true, showSaveResultButtons: true, showBootstrapIntervals: true, showSimulateMenu: true, ...defaults, ...p, dataTools: { compute: true, filter: true, ...defaults.dataTools, ...p.dataTools }, hypothesisTests: { showEffectSizes: true, showAssumptionChecks: true, showMethodComparisons: true, ...defaults.hypothesisTests, ...p.hypothesisTests }, exploration: { categoricalMatrix: true, mixedMatrix: true, cramersV: true, etaSquared: true, rocAuc: true, strengthBenchmarks: true, showAdvancedSummary: true, showVariableFilterControls: true, ...defaults.exploration, ...p.exploration }, help: { showInfoIcons: true, enableHoverHelp: true, ...defaults.help, ...p.help } };
     if (!Number.isInteger(config.pageSize) || config.pageSize < 10 || config.pageSize > 200)
         config.pageSize = 50;
     if (!Number.isInteger(config.decimalPlaces) || config.decimalPlaces < 1 || config.decimalPlaces > 10)
         config.decimalPlaces = 4;
+    for (const [k, v] of [['confidenceLevel', .95], ['significanceLevel', .05]])
+        if (!(typeof config[k] === 'number' && config[k] > 0 && config[k] < 1)) {
+            if (config[k] !== undefined)
+                warnings.push(k + ': invalid; using ' + v);
+            config[k] = v;
+        }
+    for (const k of ["explorerVariableThreshold", "explorerRelationshipThreshold", "explorerPairThreshold"])
+        if (!Number.isInteger(config[k]) || config[k] < 0 || config[k] > 100)
+            config[k] = 8;
     return { config, menus, features: (0, profile_js_1.applyProfile)(features, p, config), profile, warnings };
 }
 
@@ -906,12 +925,13 @@ dependencyMaps["interface/dom.js"] = {};
 factories["interface/dom.js"] = function (require, exports, module) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.button = void 0;
+exports.simulationUpdateMs = exports.simulationRates = exports.button = void 0;
 exports.el = el;
 exports.select = select;
 exports.table = table;
 exports.panel = panel;
 exports.download = download;
+exports.simulationSpeed = simulationSpeed;
 function el(tag, props = {}, ...children) { const x = document.createElement(tag); for (const [k, v] of Object.entries(props)) {
     if (k.startsWith('on'))
         x.addEventListener(k.slice(2), v);
@@ -938,6 +958,25 @@ function select(options, selected) { const s = el('select'); for (const o of opt
 function table(headers, rows) { const t = el('table', {}, el('thead', {}, el('tr', {}, headers.map(h => el('th', {}, h)))), el('tbody', {}, rows.map(r => el('tr', {}, r.map(v => el('td', {}, v)))))); const wrapper = el('div', { class: 'scroll-table', tabIndex: 0, ariaLabel: 'Table; scroll horizontally if needed' }, t); return wrapper; }
 function panel(title, ...content) { return el('div', { class: 'panel' }, el('h2', {}, title), ...content); }
 function download(name, content, type) { const url = URL.createObjectURL(new Blob([content], { type })); const a = el('a', { href: url, download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+exports.simulationRates = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
+exports.simulationUpdateMs = 200;
+// Continuous-mode rate control. Changing the rate never touches the experiment or its timer.
+function simulationSpeed(rates, initial, unit = 'samples') {
+    let index = rates.indexOf(initial);
+    if (index < 0)
+        throw Error('Invalid initial simulation speed');
+    const display = el('span', { class: 'simulation-speed-value', 'aria-live': 'polite', 'aria-atomic': 'true' });
+    const slower = (0, exports.button)('−', () => change(-1), 'simulation-speed-step'), faster = (0, exports.button)('+', () => change(1), 'simulation-speed-step');
+    slower.setAttribute('aria-label', 'Decrease continuous speed');
+    slower.title = 'Decrease continuous speed';
+    faster.setAttribute('aria-label', 'Increase continuous speed');
+    faster.title = 'Increase continuous speed';
+    const control = el('div', { class: 'simulation-speed', role: 'group', 'aria-label': 'Continuous speed' }, el('span', { class: 'simulation-speed-label' }, 'Continuous speed'), el('div', { class: 'simulation-speed-buttons' }, slower, display, faster));
+    function update() { const count = rates[index]; display.textContent = count.toLocaleString('en-US') + ' / update'; display.title = count + ' ' + unit + ' per update'; control.setAttribute('data-speed', String(count)); slower.disabled = index === 0; faster.disabled = index === rates.length - 1; }
+    function change(delta) { index = Math.max(0, Math.min(rates.length - 1, index + delta)); update(); }
+    update();
+    return { control, get value() { return rates[index]; } };
+}
 
 };
 
@@ -960,7 +999,7 @@ try {
     function checkbox(label, path) { const i = (0, dom_js_1.el)('input', { type: 'checkbox', checked: get(path) !== false, onchange: () => set(path, i.checked) }); return (0, dom_js_1.el)('label', { class: 'candidate' }, i, ' ' + label); }
     function numeric(label, key) { const i = (0, dom_js_1.el)('input', { type: 'number', value: String(get([key]) ?? ''), onchange: () => set([key], Number(i.value)) }); return (0, dom_js_1.el)('label', { class: 'field' }, label, i); }
     function ordered() { const ids = profile.featureOrder || [], rank = new Map(ids.map((id, i) => [id, i])); return features.slice().sort((a, b) => (rank.get(a.id) ?? ids.length + features.indexOf(a)) - (rank.get(b.id) ?? ids.length + features.indexOf(b))); }
-    function render() { editor.replaceChildren((0, dom_js_1.panel)('General', checkbox('Show Results workspace', ['showResultsWorkspace']), checkbox('Show Save Result buttons (requires Results workspace)', ['showSaveResultButtons']), checkbox('Show bootstrap confidence intervals', ['showBootstrapIntervals']), checkbox('Show Simulate menu', ['showSimulateMenu']), checkbox('Show development and verification datasets', ['showDevelopmentDatasets']), numeric('Decimal places', 'decimalPlaces'), numeric('Default confidence level', 'confidenceLevel'), numeric('Default significance level', 'significanceLevel'), numeric('Spreadsheet page size', 'pageSize')), (0, dom_js_1.panel)('Help and analysis options', ...Object.keys(defaults.help || {}).map(k => checkbox(k.replace(/([A-Z])/g, ' $1'), ['help', k])), ...Object.keys(defaults.hypothesisTests || {}).map(k => checkbox(k.replace(/([A-Z])/g, ' $1'), ['hypothesisTests', k])), ...Object.keys(defaults.dataTools || {}).map(k => checkbox('Data: ' + k.replace(/([A-Z])/g, ' $1'), ['dataTools', k])))); for (const menu of menus) {
+    function render() { editor.replaceChildren((0, dom_js_1.panel)('General', checkbox('Show Results workspace', ['showResultsWorkspace']), checkbox('Show Save Result buttons (requires Results workspace)', ['showSaveResultButtons']), checkbox('Show bootstrap confidence intervals', ['showBootstrapIntervals']), checkbox('Show Simulate menu', ['showSimulateMenu']), checkbox('Show development and verification datasets', ['showDevelopmentDatasets']), numeric('Decimal places', 'decimalPlaces'), numeric('Default confidence level', 'confidenceLevel'), numeric('Default significance level', 'significanceLevel'), numeric('Spreadsheet page size', 'pageSize')), (0, dom_js_1.panel)('Explorer defaults', (0, dom_js_1.el)('p', {}, 'Select all automatically at or below these limits. Above a limit, start with no selections. Zero always requires a manual selection.'), numeric('Variables per dataset', 'explorerVariableThreshold'), numeric('Response relationship details', 'explorerRelationshipThreshold'), numeric('Dataset association details per section', 'explorerPairThreshold')), (0, dom_js_1.panel)('Exploration options', (0, dom_js_1.el)('p', {}, 'All procedures remain available unless you explicitly hide them. The elementary profile starts with advanced association estimates collapsed.'), ...Object.entries({ categoricalMatrix: 'Show categorical association matrix', mixedMatrix: 'Show mixed-variable association matrix', cramersV: 'Allow Cramér’s V', etaSquared: 'Allow eta squared', rocAuc: 'Allow ROC AUC', strengthBenchmarks: 'Show explorer association-strength explanations', showAdvancedSummary: 'Show advanced association estimates in summary by default', showVariableFilterControls: 'Show Variable Explorer filter and grouping buttons by default' }).map(([k, label]) => checkbox(label, ['exploration', k]))), (0, dom_js_1.panel)('Help and analysis options', ...Object.keys(defaults.help || {}).map(k => checkbox(k.replace(/([A-Z])/g, ' $1'), ['help', k])), ...Object.keys(defaults.hypothesisTests || {}).map(k => checkbox(k.replace(/([A-Z])/g, ' $1'), ['hypothesisTests', k])), ...Object.keys(defaults.dataTools || {}).map(k => checkbox('Data: ' + k.replace(/([A-Z])/g, ' $1'), ['dataTools', k])))); for (const menu of menus) {
         const rows = ordered().filter(f => f.menu === menu);
         if (!rows.length)
             continue;
@@ -989,17 +1028,18 @@ try {
     catch (e) {
         status.textContent = e.message;
     } }
+    const merge = (0, dom_js_1.el)('input', { type: 'checkbox', checked: true });
     const file = (0, dom_js_1.el)('input', { type: 'file', accept: '.json,application/json', onchange: async () => { try {
             const next = (0, profile_js_1.validateProfile)(JSON.parse(await file.files[0].text()));
-            profile = next;
+            profile = merge.checked ? (0, profile_js_1.mergeProfiles)((0, profile_js_1.validateProfile)(await (0, config_js_1.json)('config/profiles/' + which.value + '.json')), next) : next;
             name = which.value;
             render();
-            status.textContent = 'Imported profile. Export to save changes.';
+            status.textContent = merge.checked ? 'Merged previous settings with the selected release profile. Export to save changes.' : 'Imported profile. Export to save changes.';
         }
         catch (e) {
             status.textContent = e.message;
         } } });
-    root.replaceChildren((0, dom_js_1.panel)('Configuration utility', (0, dom_js_1.el)('p', {}, 'Select a deployed profile or open a previously exported profile. Change settings and menu order, then export a JSON file and replace config/profiles/' + name + '.json on your website. No student data is included. Planned procedures cannot be enabled until implemented. Primary items appear before additional items.'), (0, dom_js_1.el)('div', { class: 'toolbar' }, which, (0, dom_js_1.button)('Load deployed profile', load), file, (0, dom_js_1.button)('Export configuration', () => { try {
+    root.replaceChildren((0, dom_js_1.panel)('Configuration utility', (0, dom_js_1.el)('p', {}, 'Select a deployed profile or open a previously exported profile. Change settings and menu order, then export a JSON file and replace config/profiles/' + name + '.json on your website. No student data is included. Planned procedures cannot be enabled until implemented. Primary items appear before additional items.'), (0, dom_js_1.el)('div', { class: 'toolbar' }, which, (0, dom_js_1.button)('Load deployed profile', load), (0, dom_js_1.el)('label', { class: 'candidate' }, merge, ' Merge imported profile with selected release profile'), file, (0, dom_js_1.button)('Export configuration', () => { try {
         (0, profile_js_1.validateProfile)(profile);
         (0, dom_js_1.download)(which.value + '.json', JSON.stringify(profile, null, 2) + '\n', 'application/json');
         status.textContent = 'Exported ' + which.value + '.json; replace config/profiles/' + which.value + '.json to deploy.';

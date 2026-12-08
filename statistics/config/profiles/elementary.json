@@ -1,1 +1,10 @@
-{"features":{}}
+{
+  "features": {},
+  "exploration": {
+    "showAdvancedSummary": false,
+    "showVariableFilterControls": false
+  },
+  "hypothesisTests": {
+    "showPlannedRelatedTests": false
+  }
+}

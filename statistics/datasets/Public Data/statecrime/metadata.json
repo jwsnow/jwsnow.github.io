@@ -1,0 +1,14 @@
+{
+  "csvHash": "11788996025fe67e8e0fa3f0de9ee1f7da67cadb078c9726f3be361d469d486c",
+  "id": "statecrime",
+  "name": "U.S. state crime and demographics (2009)",
+  "category": "Public data · state-level records",
+  "type": "observationTable",
+  "rows": 51,
+  "variableCount": 8,
+  "variables": {
+    "state": {
+      "measurementLevel": "identifier"
+    }
+  }
+}

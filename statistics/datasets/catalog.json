@@ -3,270 +3,181 @@
     "id": "demo",
     "name": "Illustrative study (synthetic)",
     "category": "Synthetic data",
-    "directory": "demo",
-    "measurementLevels": {
-      "Participant": "identifier",
-      "Outcome": "nominal",
-      "Group": "nominal",
-      "Score": "scale",
-      "Age": "scale"
-    },
+    "directory": "Synthetic Data/demo",
     "rows": 12,
     "variables": 5,
-    "csvHash": "fcfc1823301695e3206fe90de7281025dc428ca91963e8e7bf40fd7119e677a0"
+    "metadata": "metadata.json"
   },
   {
     "id": "iris",
     "name": "Iris flower measurements",
     "category": "Botany · real observations",
-    "directory": "iris",
+    "directory": "Natural Sciences/iris",
     "rows": 150,
     "variables": 5,
-    "measurementLevels": {
-      "Species": "nominal"
-    },
-    "csvHash": "cc4b2dd22c61452bcf7a042b46ee61d47314e85936efe63e70c026cd16273eac"
+    "metadata": "metadata.json"
   },
   {
     "id": "breast-cancer",
     "name": "Wisconsin diagnostic breast cancer",
     "category": "Health · real observations",
-    "directory": "breast-cancer",
+    "directory": "Health/breast-cancer",
     "rows": 569,
     "variables": 31,
-    "measurementLevels": {
-      "Diagnosis": "nominal"
-    },
-    "csvHash": "46900c00a36ae2921deb434cf96b35a10eda5a0b1ae3f7b1582f26ecf90d93bb"
+    "metadata": "metadata.json"
   },
   {
     "id": "engel",
     "name": "Engel household expenditure",
     "category": "Economics · historical household records",
-    "directory": "engel",
+    "directory": "Economics/engel",
     "rows": 235,
     "variables": 2,
-    "measurementLevels": {},
-    "csvHash": "1ab6a5c4e884ef9ad624949d2b7e94652eccd75ba3905d1a46c85d28b153ec49"
+    "metadata": "metadata.json"
   },
   {
     "id": "statecrime",
     "name": "U.S. state crime and demographics (2009)",
     "category": "Public data · state-level records",
-    "directory": "statecrime",
+    "directory": "Public Data/statecrime",
     "rows": 51,
     "variables": 8,
-    "measurementLevels": {
-      "state": "identifier"
-    },
-    "csvHash": "11788996025fe67e8e0fa3f0de9ee1f7da67cadb078c9726f3be361d469d486c"
+    "metadata": "metadata.json"
   },
   {
     "id": "co2",
     "name": "Mauna Loa weekly atmospheric CO₂",
     "category": "Environment · time series",
-    "directory": "co2",
+    "directory": "Natural Sciences/co2",
     "rows": 2284,
     "variables": 2,
-    "measurementLevels": {
-      "date": "identifier"
-    },
-    "csvHash": "2737f74222cf1fb702d41058927d2b8d2a34778d519bfa6b1dea2f1b47c234f4"
+    "metadata": "metadata.json"
   },
   {
     "id": "macrodata",
     "name": "U.S. quarterly macroeconomic indicators",
     "category": "Economics · time series",
-    "directory": "macrodata",
+    "directory": "Economics/macrodata",
     "rows": 203,
     "variables": 14,
-    "measurementLevels": {
-      "year": "ordinal",
-      "quarter": "ordinal"
-    },
-    "csvHash": "242dee4a4188894324cf152b49e31e1687e359cfdbc2ea5a2f8a69a9d0e1a849"
+    "metadata": "metadata.json"
   },
   {
     "id": "grunfeld",
     "name": "Grunfeld firm investment",
     "category": "Economics · repeated observations",
-    "directory": "grunfeld",
+    "directory": "Economics/grunfeld",
     "rows": 220,
     "variables": 5,
-    "measurementLevels": {
-      "firm": "nominal",
-      "year": "ordinal"
-    },
-    "csvHash": "45e6892bf942cf2ff61a9fe615b18af86eacbfc863daa9762b958c066b3c8fa7"
+    "metadata": "metadata.json"
   },
   {
     "id": "anes96",
     "name": "1996 American National Election Study",
     "category": "Survey · historical respondents",
-    "directory": "anes96",
+    "directory": "Surveys/anes96",
     "rows": 944,
     "variables": 11,
-    "measurementLevels": {
-      "PID": "ordinal",
-      "educ": "ordinal",
-      "income": "ordinal",
-      "vote": "nominal",
-      "selfLR": "ordinal",
-      "ClinLR": "ordinal",
-      "DoleLR": "ordinal"
-    },
-    "csvHash": "da0c87aeb5e4d95f0ac37a911db09f236ebc120c78c72ff9b2a4015bc21a350d"
+    "metadata": "metadata.json"
   },
   {
     "id": "runs-fair-coin",
     "name": "Independent fair coin tosses",
     "category": "Randomness · synthetic sequences",
-    "directory": "runs-fair-coin",
+    "directory": "Synthetic Data/Randomness/runs-fair-coin",
     "rows": 100,
     "variables": 2,
-    "measurementLevels": {
-      "Order": "identifier",
-      "Outcome": "nominal"
-    },
-    "visible": false,
-    "csvHash": "1c34c6a96bfbd5bbb1173bf25852b683b789eeeb08b63d2e92c3db2f56fc6dea"
+    "metadata": "metadata.json"
   },
   {
     "id": "runs-biased-coin",
     "name": "Independent biased coin tosses",
     "category": "Randomness · synthetic sequences",
-    "directory": "runs-biased-coin",
+    "directory": "Synthetic Data/Randomness/runs-biased-coin",
     "rows": 100,
     "variables": 2,
-    "measurementLevels": {
-      "Order": "identifier",
-      "Outcome": "nominal"
-    },
-    "visible": false,
-    "csvHash": "482f96a5aff8b1c05be431895d015e1a2bcc984cdf093d1609e99aebb97eec20"
+    "metadata": "metadata.json"
   },
   {
     "id": "runs-clustered-coin",
     "name": "Clustered coin outcomes",
     "category": "Randomness · synthetic sequences",
-    "directory": "runs-clustered-coin",
+    "directory": "Synthetic Data/Randomness/runs-clustered-coin",
     "rows": 100,
     "variables": 2,
-    "measurementLevels": {
-      "Order": "identifier",
-      "Outcome": "nominal"
-    },
-    "visible": false,
-    "csvHash": "fc1de4d0c8c74e69c8598000e46cd0798f6f5fd61ce7a7206602007e1e08bf16"
+    "metadata": "metadata.json"
   },
   {
     "id": "runs-alternating-coin",
     "name": "Alternating coin outcomes",
     "category": "Randomness · synthetic sequences",
-    "directory": "runs-alternating-coin",
+    "directory": "Synthetic Data/Randomness/runs-alternating-coin",
     "rows": 100,
     "variables": 2,
-    "measurementLevels": {
-      "Order": "identifier",
-      "Outcome": "nominal"
-    },
-    "visible": false,
-    "csvHash": "23a7718ab73446e1b0576369d2c7a3356696267eb3d8c21e7c49d8121a3eb913"
+    "metadata": "metadata.json"
   },
   {
     "id": "runs-normal",
     "name": "Independent normal observations",
     "category": "Randomness · synthetic sequences",
-    "directory": "runs-normal",
+    "directory": "Synthetic Data/Randomness/runs-normal",
     "rows": 100,
     "variables": 2,
-    "measurementLevels": {
-      "Order": "identifier",
-      "Outcome": "scale"
-    },
-    "visible": false,
-    "csvHash": "46a4e16702d2ca7a6044388a852b70c4afd3d623154399d1252c39c42d335bba"
+    "metadata": "metadata.json"
   },
   {
     "id": "runs-uniform",
     "name": "Independent uniform observations",
     "category": "Randomness · synthetic sequences",
-    "directory": "runs-uniform",
+    "directory": "Synthetic Data/Randomness/runs-uniform",
     "rows": 100,
     "variables": 2,
-    "measurementLevels": {
-      "Order": "identifier",
-      "Outcome": "scale"
-    },
-    "visible": false,
-    "csvHash": "d5bacde27c69e37948e92ec69ef6f831051ebab571f2606a756bfd439a12ba1f"
+    "metadata": "metadata.json"
   },
   {
     "id": "runs-trend",
     "name": "Increasing trend",
     "category": "Randomness · synthetic sequences",
-    "directory": "runs-trend",
+    "directory": "Synthetic Data/Randomness/runs-trend",
     "rows": 100,
     "variables": 2,
-    "measurementLevels": {
-      "Order": "identifier",
-      "Outcome": "scale"
-    },
-    "visible": false,
-    "csvHash": "84eb3851a2b83e1336a13d00a13cefa8d64929e7f627779eb83769f690949d99"
+    "metadata": "metadata.json"
   },
   {
     "id": "runs-cycle",
     "name": "Cyclic sequence",
     "category": "Randomness · synthetic sequences",
-    "directory": "runs-cycle",
+    "directory": "Synthetic Data/Randomness/runs-cycle",
     "rows": 100,
     "variables": 2,
-    "measurementLevels": {
-      "Order": "identifier",
-      "Outcome": "scale"
-    },
-    "visible": false,
-    "csvHash": "84eb7c0c6518791f92209d432f132b428a2c2279f4aa9e3b9b50419550b5bd90"
+    "metadata": "metadata.json"
   },
   {
     "id": "runs-positive",
     "name": "Positive serial correlation",
     "category": "Randomness · synthetic sequences",
-    "directory": "runs-positive",
+    "directory": "Synthetic Data/Randomness/runs-positive",
     "rows": 100,
     "variables": 2,
-    "measurementLevels": {
-      "Order": "identifier",
-      "Outcome": "scale"
-    },
-    "visible": false,
-    "csvHash": "f7340c503421e83893e91d2c959957c9e503f95f228f8e8dad268e770965f0a7"
+    "metadata": "metadata.json"
   },
   {
     "id": "runs-negative",
     "name": "Negative serial correlation",
     "category": "Randomness · synthetic sequences",
-    "directory": "runs-negative",
+    "directory": "Synthetic Data/Randomness/runs-negative",
     "rows": 100,
     "variables": 2,
-    "measurementLevels": {
-      "Order": "identifier",
-      "Outcome": "scale"
-    },
-    "visible": false,
-    "csvHash": "f742c864e7ffec0564a105fd10cb2daee1887d299f27ac341f8e442c57872fb4"
+    "metadata": "metadata.json"
   },
   {
-    "id": "naep-naep",
-    "name": "naep / naep",
-    "category": "Uncategorized",
-    "directory": "naep",
-    "visible": false,
-    "kind": "rectangular",
-    "csv": "naep.csv",
-    "rows": 50,
-    "variables": 3,
-    "csvHash": "e04236f4fcc97bc382fd0652a11777b5f56ea4d2323ba239d2debb99c348614f"
+    "id": "ansur-ii-classroom",
+    "name": "ANSUR II – Body Measurements (400)",
+    "category": "Human Body · stratified classroom sample",
+    "directory": "Human Body/ANSUR II/classroom-sample",
+    "visible": true,
+    "rows": 400,
+    "variables": 23,
+    "metadata": "metadata.json"
   }
 ]

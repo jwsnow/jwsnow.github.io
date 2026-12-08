@@ -1,0 +1,14 @@
+{
+  "csvHash": "2737f74222cf1fb702d41058927d2b8d2a34778d519bfa6b1dea2f1b47c234f4",
+  "id": "co2",
+  "name": "Mauna Loa weekly atmospheric CO₂",
+  "category": "Environment · time series",
+  "type": "observationTable",
+  "rows": 2284,
+  "variableCount": 2,
+  "variables": {
+    "date": {
+      "measurementLevel": "identifier"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "csvHash": "1ab6a5c4e884ef9ad624949d2b7e94652eccd75ba3905d1a46c85d28b153ec49",
+  "id": "engel",
+  "name": "Engel household expenditure",
+  "category": "Economics · historical household records",
+  "type": "observationTable",
+  "rows": 235,
+  "variableCount": 2,
+  "variables": {}
+}

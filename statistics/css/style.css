@@ -171,3 +171,38 @@ button.seed-action{margin-block:10px 8px;align-self:flex-start}
 /* Hypothesis simulator: switch graph views without moving sampling controls. */
 .hypothesis-charts.hypothesis-single{grid-template-columns:minmax(0,1fr)}.hypothesis-charts .plot{height:clamp(105px,calc(100dvh - 505px),215px)}.hypothesis-single .plot{max-width:1050px;margin:2px auto;display:block}.hypothesis-legend{display:flex;flex-wrap:wrap;justify-content:center;gap:2px 14px;font-size:.78rem}.hypothesis-graph-controls .field{max-width:240px}.hypothesis-simulation-panel .simulation-metrics{padding:3px 0;gap:2px 14px}.hypothesis-simulation-panel .simulation-controls p{margin:1px 0}.hypothesis-charts .clt-chart:last-child{grid-column:auto}@media(max-width:700px){.hypothesis-charts .plot{height:clamp(130px,24dvh,210px)}}
 .robustness-methods{display:flex;flex-wrap:wrap;gap:6px 18px;margin:6px 0}.robustness-populations{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.robustness-population{min-width:0}.robustness-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.robustness-charts .plot{height:clamp(90px,calc((100dvh - 460px)/2),160px);width:100%;min-width:0!important}.robustness-narrow{display:none}.robustness-charts .clt-chart:last-child{grid-column:auto}.simulation-help .result-details{margin-left:10px}.sweep-settings .form-grid{margin-bottom:4px}.sweep-settings[hidden],.robustness-population[hidden],.robustness-populations[hidden]{display:none!important}.rejection-sweep-plot{height:clamp(125px,calc(100dvh - 480px),270px)!important}@media(max-width:700px){.robustness-populations,.robustness-charts{grid-template-columns:1fr}.robustness-narrow{display:flex}.robustness-charts .clt-chart:not(.robustness-active){display:none}.robustness-charts .plot{height:clamp(130px,25dvh,210px)}}
+
+/* Persistent recovery warnings are distinct from transient notices. */
+#recovery-status:not([hidden]){margin:6px 22px;padding:8px 12px;border:1px solid #c9a15d;background:#fff8e9;color:#6a451a;border-radius:6px}#recovery-status p{margin:0 0 4px} .coverage-progress{margin:4px 0;gap:8px;align-items:center}.coverage-progress[hidden],.coverage-progress button[hidden]{display:none!important}
+@media(max-width:600px){#recovery-status:not([hidden]){margin:6px 10px}}
+
+/* 2.5:1 plotting area; cap width instead of filling a broad tablet pane. */
+svg.plot[data-standalone-plot=histogram],svg.plot[data-combined-histogram=true]{max-width:640px;margin-left:auto;margin-right:auto;}
+.relationship-pair-options{display:flex;flex-wrap:wrap;gap:4px 16px;margin:8px 0}.relationship-detail[hidden]{display:none!important}
+
+/* Compact response scatterplots use the existing matrix plot geometry. Mixed and categorical details keep full rows. */
+.response-detail-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px;align-items:start}.response-detail-grid>.relationship-detail{min-width:0;grid-column:1/-1}.response-detail-grid>.response-scatter-detail{grid-column:auto;max-width:360px;width:100%}.response-scatter-detail svg.plot{max-width:240px;width:100%;height:auto;margin-left:auto;margin-right:auto}.dataset-pair-detail[hidden]{display:none!important}
+
+/* Stable speed-control positions while continuous demonstrations are running. */
+.simulation-speed{display:flex;flex-direction:column;gap:3px;flex:0 0 auto;align-self:center;max-width:100%}
+.simulation-speed-label{font-size:.8rem;color:var(--muted,#526675)}
+.simulation-speed-buttons{display:flex;align-items:center;gap:4px}
+.simulation-speed-buttons .simulation-speed-step{width:2.35rem;min-width:2.35rem;padding:.3rem;font-size:1.1rem;line-height:1.25}
+.simulation-speed-value{display:inline-block;width:7.1rem;text-align:center;font-size:.82rem;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+.library-folder{margin:.5rem 0;padding:.35rem .4rem .35rem .7rem;border-left:1px solid var(--border,#aaa)} .library-folder>summary{cursor:pointer;font-weight:600;padding:.4rem 0;}
+
+/* Classroom exploration: keep exclusions visible in compact summaries. */
+.pair-exclusion{display:block;color:#61737d;font-size:.78em;white-space:normal}.response-detail-grid .result-details{margin-top:8px}.dataset-choices .candidate,.relationship-pair-options .candidate{min-height:28px;align-items:center}
+@media(pointer:coarse){.small-filter,.dataset-filter-tools button{min-height:36px}.dataset-choices .candidate,.relationship-pair-options .candidate{min-height:36px}}
+/* 0.0.97 workspace: keep operations discoverable without changing grid behavior. */
+.data-workspace-panel .tabs button{overflow-wrap:anywhere;max-width:100%}
+.workspace-operation-effect{border-left:3px solid var(--accent);padding:5px 9px;background:#f3f7f8;font-size:13px;margin:7px 0;overflow-wrap:anywhere}
+.workspace-pagination{font-size:13px}
+.workspace-variable-info{margin:0;min-width:78px;max-width:260px}
+.workspace-variable-info p{overflow-wrap:anywhere}
+@media (pointer:coarse){.data-workspace-panel .toolbar button,.data-workspace-panel .toolbar select,.data-workspace-panel .tabs button,.data-workspace-panel .sheet-edit-menu>summary,.data-workspace-panel .sheet-transform-menu>summary{min-height:40px}.data-workspace-panel .sheet input:not([type=checkbox]){height:32px}.data-workspace-panel .grid-rounded{pointer-events:none}}
+
+/* Help controls are circular even within touch-sized toolbars and flex rows. */
+button.help{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;flex:0 0 24px;width:24px!important;height:24px!important;min-width:24px!important;min-height:24px!important;max-width:24px;max-height:24px;padding:0!important;line-height:1;position:relative}
+@media(pointer:coarse){button.help::after{content:"";position:absolute;inset:-5px;border-radius:50%}}

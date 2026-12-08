@@ -1,0 +1,14 @@
+{
+  "csvHash": "cc4b2dd22c61452bcf7a042b46ee61d47314e85936efe63e70c026cd16273eac",
+  "id": "iris",
+  "name": "Iris flower measurements",
+  "category": "Botany · real observations",
+  "type": "observationTable",
+  "rows": 150,
+  "variableCount": 5,
+  "variables": {
+    "Species": {
+      "measurementLevel": "nominal"
+    }
+  }
+}

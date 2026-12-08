@@ -1,7 +1,44 @@
 {
-  "features": {},
-  "showResultsWorkspace": false,
-  "showSaveResultButtons": false,
-  "showSimulateMenu": false,
-  "showDevelopmentDatasets": false
+  "confidenceLevel": 0.95,
+  "significanceLevel": 0.05,
+  "decimalPlaces": 4,
+  "hypothesisTests": {
+    "showEffectSizes": true,
+    "showAssumptionChecks": true,
+    "showWorkedCalculations": false,
+    "showMethodComparisons": true,
+    "showRelatedTests": true,
+    "showPlannedRelatedTests": true
+  },
+  "help": {
+    "showInfoIcons": true,
+    "enableHoverHelp": true
+  },
+  "pageSize": 50,
+  "dataTools": {
+    "compute": true,
+    "filter": true,
+    "analysisFilters": true,
+    "derive": true,
+    "sample": true,
+    "combine": true
+  },
+  "showDevelopmentDatasets": true,
+  "showResultsWorkspace": true,
+  "showSaveResultButtons": true,
+  "showBootstrapIntervals": true,
+  "showSimulateMenu": true,
+  "explorerVariableThreshold": 8,
+  "explorerRelationshipThreshold": 8,
+  "explorerPairThreshold": 8,
+  "exploration": {
+    "categoricalMatrix": true,
+    "mixedMatrix": true,
+    "cramersV": true,
+    "etaSquared": true,
+    "rocAuc": true,
+    "strengthBenchmarks": true,
+    "showAdvancedSummary": true,
+    "showVariableFilterControls": true
+  }
 }

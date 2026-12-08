@@ -1,0 +1,14 @@
+{
+  "csvHash": "46900c00a36ae2921deb434cf96b35a10eda5a0b1ae3f7b1582f26ecf90d93bb",
+  "id": "breast-cancer",
+  "name": "Wisconsin diagnostic breast cancer",
+  "category": "Health · real observations",
+  "type": "observationTable",
+  "rows": 569,
+  "variableCount": 31,
+  "variables": {
+    "Diagnosis": {
+      "measurementLevel": "nominal"
+    }
+  }
+}

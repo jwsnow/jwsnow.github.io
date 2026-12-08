@@ -70,6 +70,13 @@
     "prominence": "primary"
   },
   {
+    "id": "explore.dataset",
+    "title": "Dataset Explorer",
+    "menu": "Explore",
+    "status": "implemented",
+    "prominence": "primary"
+  },
+  {
     "id": "explore.variable",
     "title": "Variable Explorer",
     "menu": "Explore",
@@ -78,7 +85,7 @@
   },
   {
     "id": "explore.relationship",
-    "title": "Relationship Explorer",
+    "title": "Response Explorer",
     "menu": "Explore",
     "status": "implemented",
     "prominence": "primary"
@@ -93,13 +100,6 @@
   {
     "id": "explore.randomness",
     "title": "Assess Randomness",
-    "menu": "Explore",
-    "status": "implemented",
-    "prominence": "primary"
-  },
-  {
-    "id": "explore.dataset",
-    "title": "Dataset Explorer",
     "menu": "Explore",
     "status": "implemented",
     "prominence": "primary"
@@ -183,7 +183,7 @@
   },
   {
     "id": "graph.qq",
-    "title": "Normal quantile (Q\u2013Q) plot",
+    "title": "Normal quantile (Q–Q) plot",
     "menu": "Graphs",
     "status": "implemented",
     "prominence": "primary"
@@ -379,7 +379,7 @@
   },
   {
     "id": "test.proportion.paired.mcnemar",
-    "title": "McNemar\u2019s test",
+    "title": "McNemar’s test",
     "menu": "Tests",
     "status": "implemented",
     "prominence": "primary"
@@ -435,7 +435,7 @@
   },
   {
     "id": "test.mean.two.welch",
-    "title": "Welch\u2019s t-test",
+    "title": "Welch’s t-test",
     "menu": "Tests",
     "status": "implemented",
     "prominence": "primary"
@@ -463,7 +463,7 @@
   },
   {
     "id": "test.median.two.ranksum",
-    "title": "Mann\u2013Whitney (Wilcoxon rank-sum) test",
+    "title": "Mann–Whitney (Wilcoxon rank-sum) test",
     "menu": "Tests",
     "status": "implemented",
     "prominence": "primary"
@@ -540,7 +540,7 @@
   },
   {
     "id": "test.contingency.fisher",
-    "title": "Fisher\u2019s exact test",
+    "title": "Fisher’s exact test",
     "menu": "Tests",
     "status": "implemented",
     "prominence": "primary"
@@ -624,7 +624,7 @@
   },
   {
     "id": "test.anova.kruskal",
-    "title": "Kruskal\u2013Wallis test",
+    "title": "Kruskal–Wallis test",
     "menu": "Tests",
     "status": "implemented",
     "prominence": "primary"
@@ -729,21 +729,21 @@
   },
   {
     "id": "test.normality.shapiro",
-    "title": "Shapiro\u2013Wilk normality test",
+    "title": "Shapiro–Wilk normality test",
     "menu": "Tests",
     "status": "implemented",
     "prominence": "primary"
   },
   {
     "id": "test.normality.anderson",
-    "title": "Anderson\u2013Darling normality test",
+    "title": "Anderson–Darling normality test",
     "menu": "Tests",
     "status": "implemented",
     "prominence": "primary"
   },
   {
     "id": "test.normality.dagostino",
-    "title": "D\u2019Agostino\u2013Pearson normality test",
+    "title": "D’Agostino–Pearson normality test",
     "menu": "Tests",
     "status": "implemented",
     "prominence": "primary"
@@ -771,14 +771,14 @@
   },
   {
     "id": "test.spread.brown",
-    "title": "Brown\u2013Forsythe test",
+    "title": "Brown–Forsythe test",
     "menu": "Tests",
     "status": "implemented",
     "prominence": "primary"
   },
   {
     "id": "test.spread.fligner",
-    "title": "Fligner\u2013Killeen test",
+    "title": "Fligner–Killeen test",
     "menu": "Tests",
     "status": "implemented",
     "prominence": "primary"

@@ -1,0 +1,17 @@
+{
+  "csvHash": "45e6892bf942cf2ff61a9fe615b18af86eacbfc863daa9762b958c066b3c8fa7",
+  "id": "grunfeld",
+  "name": "Grunfeld firm investment",
+  "category": "Economics · repeated observations",
+  "type": "observationTable",
+  "rows": 220,
+  "variableCount": 5,
+  "variables": {
+    "firm": {
+      "measurementLevel": "nominal"
+    },
+    "year": {
+      "measurementLevel": "ordinal"
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "csvHash": "482f96a5aff8b1c05be431895d015e1a2bcc984cdf093d1609e99aebb97eec20",
+  "id": "runs-biased-coin",
+  "name": "Independent biased coin tosses",
+  "category": "Randomness · synthetic sequences",
+  "type": "observationTable",
+  "rows": 100,
+  "variableCount": 2,
+  "variables": {
+    "Order": {
+      "measurementLevel": "identifier"
+    },
+    "Outcome": {
+      "measurementLevel": "nominal"
+    }
+  }
+}

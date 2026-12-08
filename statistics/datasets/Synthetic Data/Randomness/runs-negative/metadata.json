@@ -1,0 +1,17 @@
+{
+  "csvHash": "f742c864e7ffec0564a105fd10cb2daee1887d299f27ac341f8e442c57872fb4",
+  "id": "runs-negative",
+  "name": "Negative serial correlation",
+  "category": "Randomness · synthetic sequences",
+  "type": "observationTable",
+  "rows": 100,
+  "variableCount": 2,
+  "variables": {
+    "Order": {
+      "measurementLevel": "identifier"
+    },
+    "Outcome": {
+      "measurementLevel": "scale"
+    }
+  }
+}

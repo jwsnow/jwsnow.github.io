@@ -1,0 +1,17 @@
+{
+  "csvHash": "f7340c503421e83893e91d2c959957c9e503f95f228f8e8dad268e770965f0a7",
+  "id": "runs-positive",
+  "name": "Positive serial correlation",
+  "category": "Randomness · synthetic sequences",
+  "type": "observationTable",
+  "rows": 100,
+  "variableCount": 2,
+  "variables": {
+    "Order": {
+      "measurementLevel": "identifier"
+    },
+    "Outcome": {
+      "measurementLevel": "scale"
+    }
+  }
+}
