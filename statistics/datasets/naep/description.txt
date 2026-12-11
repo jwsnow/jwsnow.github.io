@@ -1,16 +1,1 @@
-naep / naep
-
-Description:  This is the percentage of eighth graders from each state testing proficient in Math and in Reading in 2024.
-
-Source and URL: 
-
-Population / sampling: 
-
-Detected rows: 50
-
-Variables:
-- State: Nominal
-- Math: Quantitative
-- Reading: Quantitative
-
-Limitations / cautions: 
+This data gives the percentage of eighth grade students in each state testing proficient in Math and Reading in 2024 on the NAEP test.

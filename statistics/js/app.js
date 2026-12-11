@@ -79,6 +79,7 @@ exports.rowCount = rowCount;
 exports.edit = edit;
 exports.paste = paste;
 exports.pasteWithHeaders = pasteWithHeaders;
+exports.categoryDisplay = categoryDisplay;
 exports.ordinalLevels = ordinalLevels;
 exports.orderedCategories = orderedCategories;
 exports.sortColumn = sortColumn;
@@ -188,6 +189,8 @@ function pasteWithHeaders(d, c, rows) { if (!Number.isInteger(c) || c < 0 || c >
         if (rows.slice(1).some(row => j - c < row.length))
             Object.assign(d.columns[j], infer(d.columns[j].values));
 } d.revision++; }
+function categoryDisplay(col, value) { const code = String(value ?? ''); if (!code.trim() || col?.level === 'scale' || col?.level === 'identifier')
+    return code; const labels = col?.librarySettings?.categoryLabels ?? col?.categoryLabels; const label = labels && Object.hasOwn(labels, code) ? labels[code] : null; return typeof label === 'string' && label.trim() && label !== code ? `${label} [${code}]` : code; }
 function ordinalLevels(col) { if (col?.level !== 'ordinal')
     return []; const a = col.librarySettings?.ordinalOrder ?? col.provenance?.order ?? col.ordinalOrder; return Array.isArray(a) ? [...new Set(a.map(String))] : []; }
 function orderedCategories(values, col, fallback = null) { const list = [...new Set(values)], order = ordinalLevels(col); if (!order.length)
@@ -304,7 +307,7 @@ function frequencies(values, column) { const map = new Map(); let missing = 0; f
         continue;
     }
     map.set(x, (map.get(x) || 0) + 1);
-} return { missing, rows: (0, model_js_1.orderedCategories)(map.keys(), column).map(value => ({ value, n: map.get(value) })), n: values.length - missing }; }
+} return { missing, rows: (0, model_js_1.orderedCategories)(map.keys(), column).map(value => ({ value, n: map.get(value), ...((0, model_js_1.categoryDisplay)(column, value) !== String(value) ? { display: (0, model_js_1.categoryDisplay)(column, value) } : {}) })), n: values.length - missing }; }
 function correlation(pairs) { let mx = 0, my = 0, xx = 0, yy = 0, xy = 0, n = 0; for (const [x, y] of pairs) {
     n++;
     const dx = x - mx, dy = y - my;
@@ -337,7 +340,7 @@ function relationship(d, response, predictor, positive, indices = null) { if (re
             groups.set(key, []);
         groups.get(key).push(v);
     }
-    const groupRows = (0, model_js_1.orderedCategories)(groups.keys(), a ? predictor : response).map(label => ({ label, ...summary(groups.get(label)) }));
+    const groupRows = (0, model_js_1.orderedCategories)(groups.keys(), a ? predictor : response).map(label => ({ label, ...summary(groups.get(label)), ...((0, model_js_1.categoryDisplay)(a ? predictor : response, label) !== String(label) ? { display: (0, model_js_1.categoryDisplay)(a ? predictor : response, label) } : {}) }));
     const total = summary(groupRows.flatMap(g => g.nums));
     let between = 0;
     for (const g of groupRows)
@@ -353,7 +356,7 @@ function relationship(d, response, predictor, positive, indices = null) { if (re
     for (let j = 0; j < cols.length; j++) {
         const expected = rt[i] * ct[j] / n;
         chi += (counts[i][j] - expected) ** 2 / expected;
-    } return { ...base, measure: 'Cramér’s V', term: 'cramers_v', value: n && rows.length > 1 && cols.length > 1 ? Math.sqrt(chi / (n * Math.min(rows.length - 1, cols.length - 1))) : null, rows, cols, counts }; }
+    } return { ...base, measure: 'Cramér’s V', term: 'cramers_v', value: n && rows.length > 1 && cols.length > 1 ? Math.sqrt(chi / (n * Math.min(rows.length - 1, cols.length - 1))) : null, rows, cols, counts, ...(rows.some(v => (0, model_js_1.categoryDisplay)(response, v) !== String(v)) ? { rowDisplay: rows.map(v => (0, model_js_1.categoryDisplay)(response, v)) } : {}), ...(cols.some(v => (0, model_js_1.categoryDisplay)(predictor, v) !== String(v)) ? { colDisplay: cols.map(v => (0, model_js_1.categoryDisplay)(predictor, v)) } : {}) }; }
 // Type-7 quartiles from summary; shared with modified boxplots and outlier rules.
 function iqrFences(s, k = 1.5) { const iqr = s.q3 - s.q1; return [s.q1 - k * iqr, s.q3 + k * iqr]; }
 
@@ -416,6 +419,7 @@ exports.selectRows = selectRows;
 exports.selectSample = selectSample;
 exports.groupFilters = groupFilters;
 exports.describeFilter = describeFilter;
+exports.groupedInferenceSamples = groupedInferenceSamples;
 // Shared, typed expression filters. No eval or implicit row pairing.
 const model_js_1 = require("./model.js");
 const engine_js_1 = require("../statistics/engine.js");
@@ -719,7 +723,7 @@ function selectRows(d, definitions = [], { columnId = null, pairId = null, inclu
 }
 function selectSample(d, columnId, definitions = []) { const c = d.columns.find(c => c.id === columnId); if (!c)
     throw Error('Selected variable no longer exists.'); const p = selectRows(d, definitions, { columnId }); return { ...p, values: p.indices.map(i => c.values[i] ?? ''), rowIds: d.kind === 'rectangular' ? p.indices.map(i => d.rowIds[i]) : null }; }
-function groupFilters(d, columnId, cutText = '', { targetId = null, base = null } = {}) {
+function groupFilters(d, columnId, cutText = '', { targetId = null, base = null, maxGroups = 50 } = {}) {
     const c = d.columns.find(c => c.id === columnId);
     if (!c)
         throw Error('Select a grouping variable.');
@@ -757,8 +761,8 @@ function groupFilters(d, columnId, cutText = '', { targetId = null, base = null 
         const levels = (0, model_js_1.orderedCategories)(p.indices.map(i => c.values[i]).filter(v => v != null && String(v).trim() !== '').map(String), c, (a, b) => a < b ? -1 : a > b ? 1 : 0);
         if (!levels.length)
             throw Error('No nonmissing categories.');
-        if (levels.length > 50)
-            throw Error('More than 50 categories. Filter to a smaller set or add subsets individually.');
+        if (levels.length > maxGroups)
+            throw Error('More than ' + maxGroups + ' categories. Filter to a smaller set or add subsets individually.');
         expressions = levels.map(v => `${alias} = ${JSON.stringify(v)}`);
     }
     return expressions.map(expression => ({ expression, bindings: { ...bindings }, groupReference: `present(${alias})` }));
@@ -769,6 +773,39 @@ function describeFilter(d, definition) { const bindings = definition.bindings ??
 }
 catch { } const rule = definition.outlier; const ordinary = (definition.expression ?? '') + (parts.length ? ' [' + parts.join('; ') + ']' : '') + (definition.groupReference === true ? ' (group selection for pooled fences)' : ''); if (!rule)
     return ordinary; const name = id => d.columns.find(c => c.id === id)?.name ?? '[deleted variable]'; return [ordinary, `${rule.mode === 'only' ? 'Keep only' : 'Exclude'} outliers: ${name(rule.columnId)}${rule.differenceId ? ' − ' + name(rule.differenceId) : ''}; ${rule.method === 'limits' ? 'limits ' + (rule.lower ?? 'none') + ' to ' + (rule.upper ?? 'none') : rule.multiplier + ' × ' + (rule.method === 'iqr' ? 'IQR' : 'sample SD')} (${rule.reference === 'pooled' ? 'pooled across groups' : 'within selected subset'})`].filter(Boolean).join(' AND '); }
+// Grouped inference uses the same outlier reference as a grouped graph. Preserve
+// first retained valid row order for directional two-group tests, and never merge codes.
+function groupedInferenceSamples(d, responseId, groupId, filter = null) {
+    const a = d.columns.find(c => c.id === responseId), b = d.columns.find(c => c.id === groupId);
+    if (d.kind !== 'rectangular' || !a || !b || a === b || a.level !== 'scale' || !['nominal', 'ordinal'].includes(b.level))
+        throw Error('Choose a quantitative response and categorical grouping variable from the same observation table.');
+    const ordinary = typeof filter === 'string' ? filter : filter?.expression ? { expression: filter.expression, bindings: filter.bindings } : null;
+    const baseline = selectRows(d, [ordinary], { columnId: a.id });
+    const usable = i => String(b.values[i] ?? '').trim() !== '';
+    let selected = baseline;
+    if (filter?.outlier) {
+        const defs = groupFilters(d, b.id, '', { targetId: a.id, base: ordinary, maxGroups: 100 });
+        const parts = defs.map(g => ({ g, selection: selectRows(d, [filter, g], { columnId: a.id }) }));
+        const missingGroup = baseline.indices.filter(i => !usable(i));
+        const indices = [...missingGroup, ...parts.flatMap(p => p.selection.indices)].sort((x, y) => x - y);
+        const missing = baseline.missing + parts.reduce((n, p) => n + p.selection.screeningMissing, 0);
+        selected = { ...baseline, indices, included: indices.length, excluded: baseline.total - indices.length, missing, definitions: [filter], ordinaryIncluded: baseline.included, outliers: parts.flatMap(p => p.selection.outliers.map(r => ({ ...r, groupLabel: JSON.parse(p.g.expression.slice(p.g.expression.indexOf(' = ') + 3)) }))) };
+    }
+    const map = new Map();
+    let excluded = 0;
+    for (const i of selected.indices) {
+        const v = (0, model_js_1.numeric)(a.values[i]);
+        if (v === null || !usable(i)) {
+            excluded++;
+            continue;
+        }
+        const label = String(b.values[i]);
+        if (!map.has(label))
+            map.set(label, []);
+        map.get(label).push(v);
+    }
+    return { groups: [...map].map(([label, values]) => ({ label, values })), excluded, selection: selected };
+}
 
 };
 
@@ -2826,7 +2863,7 @@ function extent(a) { let lo = Infinity, hi = -Infinity; for (const v of a) {
 function quantile(a, p) { const k = (a.length - 1) * p, i = Math.floor(k); return a[i] + (a[Math.min(i + 1, a.length - 1)] - a[i]) * (k - i); }
 function diagnosticModel(result) {
     const { kind, settings: o, samples } = result;
-    if (!exports.diagnosticKinds.includes(kind) || !o || typeof o.title !== 'string' || typeof o.xLabel !== 'string' || typeof o.yLabel !== 'string' || [o.title, o.xLabel, o.yLabel].some(s => s.length > 200) || typeof o.fit !== 'boolean' || typeof o.connect !== 'boolean' || typeof o.qqLine !== 'boolean' || !['fitted', 'predictor'].includes(o.residualAxis) || !['sequence', 'numeric'].includes(o.timeMode) || !Array.isArray(samples) || samples.length !== 1)
+    if (!exports.diagnosticKinds.includes(kind) || !o || typeof o.title !== 'string' || typeof o.xLabel !== 'string' || typeof o.yLabel !== 'string' || [o.title, o.xLabel, o.yLabel].some(s => s.length > 200) || typeof o.fit !== 'boolean' || o.identity !== undefined && typeof o.identity !== 'boolean' || typeof o.connect !== 'boolean' || typeof o.qqLine !== 'boolean' || !['fitted', 'predictor'].includes(o.residualAxis) || !['sequence', 'numeric'].includes(o.timeMode) || !Array.isArray(samples) || samples.length !== 1)
         throw Error('Invalid diagnostic graph settings.');
     const s = samples[0], n = s?.values?.length;
     if (!Number.isInteger(n) || n < 1 || n > 10000 || !s.values.every(finite) || typeof s.label !== 'string' || !Number.isSafeInteger(s.excluded) || s.excluded < 0 || !Array.isArray(s.positions) || s.positions.length !== n || !s.positions.every((v, i) => Number.isSafeInteger(v) && v >= 1 && (!i || v > s.positions[i - 1])))
@@ -2892,8 +2929,10 @@ function diagnosticModel(result) {
     if (reference) {
         if (!Object.values(reference).every(finite))
             throw Error('Reference line exceeds numerical resolution.');
-        xs.push(reference.x1, reference.x2);
-        ys.push(reference.y1, reference.y2);
+        if (kind !== 'scatter') {
+            xs.push(reference.x1, reference.x2);
+            ys.push(reference.y1, reference.y2);
+        }
     }
     if (kind === 'residual')
         ys.push(0);
@@ -3137,7 +3176,65 @@ function histBox(groups, options = {}) { if (options.axis === 'overlay')
         }
     }
 } text(s, 330, groups.length * rowH + 15, (frequency === 'count' ? 'Frequency' : 'Relative frequency') + ' · ' + (axis === 'shared' ? 'shared numerical axis' : 'individual numerical axes') + ' · diamond = mean'); return s; }
-function scatter(points, { xLabel = '', yLabel = '' } = {}) { const s = canvas(xLabel && yLabel ? `${yLabel} versus ${xLabel}` : 'Scatterplot', xLabel || yLabel ? 310 : 300); if (!points.length)
+// Keep the point geometry and axes fixed when changing the two optional scatterplot overlays.
+// Clip segments in data coordinates so exported SVGs never draw outside the plotting area.
+function scatterOverlays(svg, points, xd, yd, X, Y, options = {}, style = {}) {
+    const layer = svgEl('g', { 'data-scatter-overlay': 1 });
+    svg.append(layer);
+    svg.setAttribute('data-scatter-lines', 'true');
+    let fitted;
+    function segment(x1, y1, x2, y2, color, attrs) {
+        if (![x1, y1, x2, y2].every(Number.isFinite))
+            return;
+        let lo = 0, hi = 1;
+        for (const [a, b, min, max] of [[x1, x2, ...xd], [y1, y2, ...yd]]) {
+            const delta = b - a;
+            if (!delta) {
+                if (a < min || a > max)
+                    return;
+                continue;
+            }
+            const u = (min - a) / delta, v = (max - a) / delta;
+            lo = Math.max(lo, Math.min(u, v));
+            hi = Math.min(hi, Math.max(u, v));
+            if (lo > hi)
+                return;
+        }
+        const coords = [X(x1 + (x2 - x1) * lo), Y(y1 + (y2 - y1) * lo), X(x1 + (x2 - x1) * hi), Y(y1 + (y2 - y1) * hi)];
+        if (!coords.every(Number.isFinite))
+            return;
+        line(layer, ...coords, color, { 'stroke-width': style.line ?? 2, ...attrs });
+    }
+    svg.setScatterLines = ({ fit = false, identity = false } = {}) => {
+        layer.replaceChildren();
+        if (identity) {
+            const lo = Math.max(xd[0], yd[0]), hi = Math.min(xd[1], yd[1]);
+            if (lo < hi)
+                segment(lo, lo, hi, hi, '#54636f', { 'stroke-dasharray': '6 4', 'data-identity-line': 1, 'aria-label': 'Line of equality (y = x)' });
+        }
+        if (fit) {
+            if (fitted === undefined) {
+                fitted = null;
+                try {
+                    const xs = points.map(p => p[0]), ys = points.map(p => p[1]), f = (0, diagnostic_graphs_js_1.regression)(xs, ys);
+                    let imin = 0, imax = 0;
+                    for (let i = 1; i < xs.length; i++) {
+                        if (xs[i] < xs[imin])
+                            imin = i;
+                        if (xs[i] > xs[imax])
+                            imax = i;
+                    }
+                    fitted = [xs[imin], f.fitted[imin], xs[imax], f.fitted[imax]];
+                }
+                catch { }
+            }
+            if (fitted)
+                segment(...fitted, style.monochrome ? '#333333' : '#b35d45', { 'data-fit-line': 1, 'aria-label': 'Least-squares regression line' });
+        }
+    };
+    svg.setScatterLines(options);
+}
+function scatter(points, { xLabel = '', yLabel = '', fit = false, identity = false } = {}) { const s = canvas(xLabel && yLabel ? `${yLabel} versus ${xLabel}` : 'Scatterplot', xLabel || yLabel ? 310 : 300); if (!points.length)
     return s; let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity; for (const [x, y] of points) {
     xmin = Math.min(x, xmin);
     xmax = Math.max(x, xmax);
@@ -3156,8 +3253,8 @@ function scatter(points, { xLabel = '', yLabel = '' } = {}) { const s = canvas(x
 } for (const [x, y] of points)
     s.append(svgEl('circle', { cx: X(x), cy: Y(y), r: 4, fill: '#176d78', 'fill-opacity': .7 })); if (xLabel)
     text(s, 330, 294, xLabel); if (yLabel)
-    s.append(svgEl('text', { x: 12, y: 140, transform: 'rotate(-90 12 140)', 'text-anchor': 'middle', 'font-size': 12, fill: '#263f4a' }, yLabel)); return s; }
-function barPlot(rows) { const s = canvas('Categorical frequency bar chart', Math.max(160, rows.length * 29 + 40)); const max = Math.max(1, ...rows.map(r => r.n)); rows.forEach((r, i) => { const y = 20 + i * 29; text(s, 145, y + 13, String(r.value).slice(0, 21), 'end'); s.append(svgEl('rect', { x: 155, y, width: 410 * r.n / max, height: 19, fill: '#74b6bf' })); text(s, 160 + 410 * r.n / max, y + 14, r.n, 'start'); }); return s; }
+    s.append(svgEl('text', { x: 12, y: 140, transform: 'rotate(-90 12 140)', 'text-anchor': 'middle', 'font-size': 12, fill: '#263f4a' }, yLabel)); scatterOverlays(s, points, [xmin, xmax], [ymin, ymax], X, Y, { fit, identity }); return s; }
+function barPlot(rows) { const s = canvas('Categorical frequency bar chart', Math.max(160, rows.length * 29 + 40)); const max = Math.max(1, ...rows.map(r => r.n)); rows.forEach((r, i) => { const y = 20 + i * 29; text(s, 145, y + 13, String(r.display ?? r.value).slice(0, 21), 'end'); s.append(svgEl('rect', { x: 155, y, width: 410 * r.n / max, height: 19, fill: '#74b6bf' })); text(s, 160 + 410 * r.n / max, y + 14, r.n, 'start'); }); return s; }
 // Distribution calculators use blue; the existing t-test plot continues to use red.
 function distributionPlot(spec) {
     const d = (0, distributions_js_1.distribution)(spec.id, spec.params), s = canvas(d.discrete ? 'Probability mass with selected outcomes' : 'Probability density with shaded selected region', 300);
@@ -3422,7 +3519,7 @@ function standalonePlot(model) {
 }
 // Categorical chart and stem display use the same serializable graph snapshot as quantitative plots.
 function categoricalPlot(model) {
-    const { kind, settings: o, rows, categories } = model, relative = o.frequency === 'relative', val = c => relative ? c.relative : c.count, header = o.title ? 36 : 12, short = (x, n = 36) => x.length > n ? x.slice(0, n - 1) + '…' : x;
+    const { kind, settings: o, rows, categories } = model, relative = o.frequency === 'relative', val = c => relative ? c.relative : c.count, header = o.title ? 36 : 12, short = (x, n = 36) => x.length > n ? x.slice(0, n - 1) + '…' : x, display = v => model.categoryDisplayNames && Object.hasOwn(model.categoryDisplayNames, v) ? model.categoryDisplayNames[v] : v;
     const grouped = kind === 'bar' && o.axis === 'grouped', stacked = kind === 'bar' && o.axis === 'stacked';
     const h = header + (grouped ? categories.length * (20 + rows.length * 17) + rows.length * 20 + 45 : stacked ? rows.length * 50 + categories.length * 19 + 55 : rows.reduce((n, r) => n + (kind === 'pie' ? Math.max(260, r.cats.length * 19 + 45) : kind === 'pareto' ? 340 : r.cats.length * 29 + 76), 0)) + 15, s = canvas(o.title || kind, h);
     s.setAttribute('data-standalone-plot', kind);
@@ -3434,14 +3531,14 @@ function categoricalPlot(model) {
         const a = (0, appearance_js_1.seriesAppearance)(baseStyle, i), color = seriesColor(a, i);
         styles.set(i, { a, color, fill: fillStyle(s, a, i, color) });
     } return styles.get(i); }
-    function mark(x, y, w, h, i, c, r) { const { a, color, fill } = styled(i); const e = svgEl('rect', { x, y, width: Math.max(0, w), height: h, fill, 'fill-opacity': a.opacity, stroke: a.monochrome ? color : '#fff', 'stroke-width': a.line / 2, 'stroke-dasharray': (0, appearance_js_1.seriesDash)(a, i), 'data-category': c.value, 'data-count': c.count }); e.append(svgEl('title', {}, `${r.label}: ${c.value}, ${c.count} (${fmt(c.relative * 100)}%)`)); s.append(e); }
+    function mark(x, y, w, h, i, c, r) { const { a, color, fill } = styled(i); const e = svgEl('rect', { x, y, width: Math.max(0, w), height: h, fill, 'fill-opacity': a.opacity, stroke: a.monochrome ? color : '#fff', 'stroke-width': a.line / 2, 'stroke-dasharray': (0, appearance_js_1.seriesDash)(a, i), 'data-category': c.value, 'data-count': c.count }); e.append(svgEl('title', {}, `${r.label}: ${c.display ?? c.value}, ${c.count} (${fmt(c.relative * 100)}%)`)); s.append(e); }
     function legend(items) { items.forEach((v, i) => { s.append(svgEl('rect', { x: 30, y: top + i * 19, width: 12, height: 12, fill: styled(i).fill, 'fill-opacity': styled(i).a.opacity })); text(s, 49, top + i * 19 + 11, short(v, 74), 'start'); }); top += items.length * 19; }
     const common = Math.max(...rows.flatMap(r => r.cats.map(val)));
     if (grouped) {
         text(s, 12, top + 12, 'Grouped bars — ' + (relative ? 'relative frequency within each sample' : 'frequency'), 'start');
         top += 24;
         for (const cat of categories) {
-            text(s, 155, top + 13, short(cat, 22), 'end');
+            text(s, 155, top + 13, short(display(cat), 22), 'end');
             rows.forEach((r, i) => { const c = r.cats.find(c => c.value === cat) ?? { value: cat, count: 0, relative: 0 }; const y = top + i * 17; mark(165, y, 410 * val(c) / common, 15, i, c, r); text(s, 170 + 410 * val(c) / common, y + 12, fmt(val(c)), 'start'); });
             top += rows.length * 17 + 20;
         }
@@ -3459,7 +3556,7 @@ function categoricalPlot(model) {
                 return; const w = 570 * val(c) / max; mark(left, top + 18, w, 22, i, c, r); left += w; });
             top += 50;
         }
-        legend(categories);
+        legend(categories.map(display));
         return s;
     }
     for (const r of rows) {
@@ -3473,11 +3570,11 @@ function categoricalPlot(model) {
                 const e = c.relative === 1 ? svgEl('circle', { cx, cy, r: rad, fill, 'fill-opacity': a.opacity, stroke: a.monochrome ? color : 'white', 'stroke-width': a.line / 2 }) : svgEl('path', { d: `M ${cx} ${cy} L ${cx + rad * Math.cos(angle)} ${cy + rad * Math.sin(angle)} A ${rad} ${rad} 0 ${c.relative > .5 ? 1 : 0} 1 ${cx + rad * Math.cos(end)} ${cy + rad * Math.sin(end)} Z`, fill, 'fill-opacity': a.opacity, stroke: a.monochrome ? color : 'white', 'stroke-width': a.line / 2 });
                 e.setAttribute('data-category', c.value);
                 e.setAttribute('data-count', c.count);
-                e.append(svgEl('title', {}, `${c.value}: ${c.count} (${fmt(100 * c.relative)}%)`));
+                e.append(svgEl('title', {}, `${c.display ?? c.value}: ${c.count} (${fmt(100 * c.relative)}%)`));
                 s.append(e);
                 const y = top + 33 + i * 19;
                 s.append(svgEl('rect', { x: 270, y: y - 10, width: 12, height: 12, fill, 'fill-opacity': a.opacity }));
-                text(s, 290, y, short(c.value, 30) + ' — ' + fmt(c.relative * 100) + '%', 'start');
+                text(s, 290, y, short(c.display ?? c.value, 30) + ' — ' + fmt(c.relative * 100) + '%', 'start');
                 angle = end;
             }
             top += Math.max(260, r.cats.length * 19 + 45);
@@ -3501,10 +3598,10 @@ function categoricalPlot(model) {
             if (o.showCumulative !== false)
                 text(s, R, top + 37, 'Cumulative %', 'end');
             const points = [];
-            r.cats.forEach((c, i) => { const x = L + step * (i + .5), w = step * .8; mark(x - w / 2, yt(val(c)), w, base - yt(val(c)), rows.indexOf(r), c, r); const label = svgEl('text', { x, y: base + 11, transform: `rotate(55 ${x} ${base + 11})`, 'text-anchor': 'start', 'font-size': 10, fill: '#263f4a' }, short(c.value, 16)); label.append(svgEl('title', {}, c.value)); s.append(label); points.push([x, yp(c.cumulative)]); });
+            r.cats.forEach((c, i) => { const x = L + step * (i + .5), w = step * .8; mark(x - w / 2, yt(val(c)), w, base - yt(val(c)), rows.indexOf(r), c, r); const label = svgEl('text', { x, y: base + 11, transform: `rotate(55 ${x} ${base + 11})`, 'text-anchor': 'start', 'font-size': 10, fill: '#263f4a' }, short(c.display ?? c.value, 16)); label.append(svgEl('title', {}, c.display ?? c.value)); s.append(label); points.push([x, yp(c.cumulative)]); });
             if (o.showCumulative !== false) {
                 s.append(svgEl('polyline', { points: points.map(p => p.join(',')).join(' '), fill: 'none', stroke: baseStyle.monochrome ? '#222222' : '#b46d39', 'stroke-width': baseStyle.line }));
-                r.cats.forEach((c, i) => { const [x, y] = points[i], dot = svgEl('circle', { cx: x, cy: y, r: baseStyle.marker, fill: baseStyle.monochrome ? '#222222' : '#b46d39', 'data-cumulative': c.cumulative }); dot.append(svgEl('title', {}, `${c.value}: ${fmt(c.cumulative * 100)}% cumulative`)); s.append(dot); });
+                r.cats.forEach((c, i) => { const [x, y] = points[i], dot = svgEl('circle', { cx: x, cy: y, r: baseStyle.marker, fill: baseStyle.monochrome ? '#222222' : '#b46d39', 'data-cumulative': c.cumulative }); dot.append(svgEl('title', {}, `${c.display ?? c.value}: ${fmt(c.cumulative * 100)}% cumulative`)); s.append(dot); });
             }
             top += 340;
             continue;
@@ -3515,7 +3612,7 @@ function categoricalPlot(model) {
         text(s, 165, top + 30, relative ? 'Relative frequency' : 'Frequency', 'start');
         if (kind === 'pareto')
             text(s, 590, top + 30, 'Cumulative %', 'end');
-        r.cats.forEach((c, i) => { const y = y0 + i * 29; text(s, 155, y + 14, short(c.value, 22), 'end'); const w = 385 * val(c) / max; mark(165, y, w, 19, rows.indexOf(r), c, r); text(s, 170 + w, y + 14, fmt(val(c)), 'start'); if (kind === 'pareto') {
+        r.cats.forEach((c, i) => { const y = y0 + i * 29; text(s, 155, y + 14, short(c.display ?? c.value, 22), 'end'); const w = 385 * val(c) / max; mark(165, y, w, 19, rows.indexOf(r), c, r); text(s, 170 + w, y + 14, fmt(val(c)), 'start'); if (kind === 'pareto') {
             const x = 165 + 385 * c.cumulative;
             points.push([x, y + 9]);
             s.append(svgEl('circle', { cx: x, cy: y + 9, r: baseStyle.marker, fill: baseStyle.monochrome ? '#222222' : '#b46d39', 'data-cumulative': c.cumulative }));
@@ -3566,7 +3663,7 @@ else
         line(s, x(v), B, x(v), B + 5);
         text(s, x(v), B + 19, fmt(v));
     } text(s, (L + R) / 2, 334, m.xLabel); const yl = svgEl('text', { x: 17, y: (T + B) / 2, transform: `rotate(-90 17 ${(T + B) / 2})`, 'text-anchor': 'middle', 'font-size': 12, fill: '#263f4a' }, m.yLabel); s.append(yl); const g = [style.xMin, style.xMax, style.yMin, style.yMax].some(v => v !== null) ? clipMarks(s, L, T, R - L, B - T) : s; if (m.kind === 'residual' && yd[0] <= 0 && yd[1] >= 0)
-    line(g, L, y(0), R, y(0), style.monochrome ? '#333333' : '#b35d45', { 'stroke-dasharray': '5 4', 'data-zero-line': 1 }); if (m.reference) {
+    line(g, L, y(0), R, y(0), style.monochrome ? '#333333' : '#b35d45', { 'stroke-dasharray': '5 4', 'data-zero-line': 1 }); if (m.reference && m.kind !== 'scatter') {
     const a = m.reference;
     line(g, x(a.x1), y(a.y1), x(a.x2), y(a.y2), style.monochrome ? '#333333' : '#b35d45', { 'stroke-width': style.line, 'stroke-dasharray': '6 4', 'data-fit-line': 1 });
 } for (const [a, b] of m.lines)
@@ -3574,7 +3671,8 @@ else
     const dot = svgEl('circle', { cx: x(p.x), cy: y(p.y), r: m.points.length > 1000 ? Math.min(1.5, style.marker) : style.marker, fill: seriesColor(style, 0), 'fill-opacity': style.opacity, 'data-diagnostic-point': p.position });
     dot.append(svgEl('title', {}, m.kind === 'qqgeneral' ? `Probability ${fmt(p.p)}: (${fmt(p.x)}, ${fmt(p.y)})` : `Observation ${p.position}: (${fmt(p.x)}, ${fmt(p.y)})`));
     g.append(dot);
-} return s; }
+} if (m.kind === 'scatter')
+    scatterOverlays(s, m.points.map(p => [p.x, p.y]), xd, yd, x, y, m.settings, style); return s; }
 // Stems at the actual numerical positions, not equal-width categories.
 function customDiscretePlot(r, { integer = false, xLabel = 'Value of X', autoScale = false } = {}) { const s = canvas('Discrete probability distribution with highlighted selected values', 300), lo = r.rows[0].value, hi = r.rows.at(-1).value, scale = Math.max(Math.abs(lo), Math.abs(hi), 1), span = hi / scale - lo / scale, x = v => span === 0 ? 325 : 65 + 530 * (v / scale - lo / scale) / span, base = 236, peak = Math.max(...r.rows.map(v => v.probability)), step = autoScale ? 10 ** Math.floor(Math.log10(peak || 1)) / 2 : .25, max = autoScale ? Math.min(1, Math.ceil(peak / step) * step) : 1; s.setAttribute('class', 'plot custom-discrete-plot'); line(s, 50, base, 610, base); line(s, 50, base, 50, 20); for (let i = 0; i <= 4; i++) {
     const p = max * i / 4, y = base - 200 * p / max;
@@ -5167,6 +5265,14 @@ exports.libraryPath = libraryPath;
 exports.libraryMetadata = libraryMetadata;
 exports.libraryFolder = libraryFolder;
 exports.loadLibraryDataset = loadLibraryDataset;
+exports.libraryFolderPaths = libraryFolderPaths;
+exports.libraryFolderFlags = libraryFolderFlags;
+exports.libraryEffectiveEntry = libraryEffectiveEntry;
+exports.libraryCatalogEntries = libraryCatalogEntries;
+exports.libraryFolderEnabled = libraryFolderEnabled;
+exports.libraryKnownFolders = libraryKnownFolders;
+exports.librarySetFolderVisibility = librarySetFolderVisibility;
+exports.librarySetAllVisibility = librarySetAllVisibility;
 const model_js_1 = require("./model.js");
 function libraryVisible(entry, config = {}) { return entry.visible !== false && !(entry.developmentOnly && config.showDevelopmentDatasets === false); }
 function libraryPath(entry, name) { return 'datasets/' + [...String(entry.directory || '').split('/').filter(Boolean), name].map(encodeURIComponent).join('/'); }
@@ -5211,6 +5317,34 @@ function loadLibraryDataset(entry, text) {
     d.metadata.library = { id: entry.id };
     return d;
 }
+// The source catalog may contain folder rules; deployed catalogs contain flattened effective entries.
+function libraryFolderPaths(entry) { const parts = libraryFolder(entry); return parts.map((_, i) => parts.slice(0, i + 1).join('/')); }
+function libraryFolderFlags(folders, path) { return Object.hasOwn(folders, path) ? folders[path] : {}; }
+function libraryEffectiveEntry(entry, folders = {}) { const flags = libraryFolderPaths(entry).map(p => libraryFolderFlags(folders, p)); return { ...entry, ...(flags.some(f => f.visible === false) ? { visible: false } : {}), ...(flags.some(f => f.developmentOnly === true) ? { developmentOnly: true } : {}) }; }
+function libraryCatalogEntries(doc) { if (Array.isArray(doc))
+    return doc; if (!doc || !Array.isArray(doc.datasets))
+    throw Error('Invalid dataset catalog'); return doc.datasets.map(e => libraryEffectiveEntry(e, doc.folders ?? {})); }
+function libraryFolderEnabled(folders, path, includeSelf = true) { const parts = path.split('/'); return parts.slice(0, includeSelf ? parts.length : parts.length - 1).every((_, i) => libraryFolderFlags(folders, parts.slice(0, i + 1).join('/')).visible !== false); }
+function libraryKnownFolders(entries, folders = {}) { return [...new Set([...Object.keys(folders), ...entries.flatMap(libraryFolderPaths)])]; }
+function librarySetFolderVisibility(entries, folders, path, visible, all = false) {
+    const within = p => p === path || p.startsWith(path + '/');
+    if (visible && !libraryFolderEnabled(folders, path, false))
+        return false;
+    const set = (p, v) => Object.defineProperty(folders, p, { value: { ...libraryFolderFlags(folders, p), visible: v }, enumerable: true, writable: true, configurable: true });
+    set(path, visible);
+    if (!visible || all) {
+        for (const p of libraryKnownFolders(entries, folders))
+            if (within(p))
+                set(p, visible);
+        for (const e of entries)
+            if (libraryFolderPaths(e).includes(path))
+                e.visible = visible;
+    }
+    return true;
+}
+function librarySetAllVisibility(entries, folders, visible) { for (const p of libraryKnownFolders(entries, folders))
+    Object.defineProperty(folders, p, { value: { ...libraryFolderFlags(folders, p), visible }, enumerable: true, writable: true, configurable: true }); for (const e of entries)
+    e.visible = visible; }
 
 };
 
@@ -7761,7 +7895,7 @@ factories["core/version.js"] = function (require, exports, module) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.releaseLabel = exports.appVersion = void 0;
-exports.appVersion = '0.0.98';
+exports.appVersion = '0.1.2';
 exports.releaseLabel = 'experimental';
 
 };
@@ -7861,7 +7995,7 @@ function datasetReportHTML(report, fmt = x => x == null ? 'Undefined' : String(x
         content += section('Quantitative summaries', table(['Variable', 'n', 'Mean', 'SD', 'Minimum', 'Q1', 'Median', 'Q3', 'Maximum'], s.quantitative.map(r => [r.name, r.valid, ...['mean', 'sd', 'min', 'q1', 'median', 'q3', 'max'].map(k => fmt(r[k]))])));
     const categories = s.categoricalSummaries ?? (Array.isArray(s.categorical) ? s.categorical : null);
     if (categories)
-        content += section('Categorical summaries', categories.map(r => '<h3>' + esc(r.name) + '</h3>' + table(['Category', 'Count', 'Relative frequency'], r.rows.map(v => [v.value, v.n, fmt(v.n / r.n)]))).join(''));
+        content += section('Categorical summaries', categories.map(r => '<h3>' + esc(r.name) + '</h3>' + table(['Category', 'Count', 'Relative frequency'], r.rows.map(v => [v.display ?? v.value, v.n, fmt(v.n / r.n)]))).join(''));
     if (Object.hasOwn(s, 'quality'))
         content += section('Data quality', '<p>' + esc(s.quality ? `${s.quality.extra} repeated rows in ${s.quality.groups} sets.` : 'Duplicate rows not defined for independent lists.') + '</p>' + table(['Variable', 'Observation'], o.rows.filter(r => r.constant || r.possibleId || !r.valid).map(r => [r.name, [r.constant ? 'Constant' : '', r.possibleId ? 'Possible identifier' : '', !r.valid ? 'No valid values' : ''].filter(Boolean).join('; ')])) + (s.quality?.examples?.length ? table(['First row', 'Repeated row (first 20)'], s.quality.examples.map(x => [x.first, x.duplicate])) : ''));
     for (const [k, title] of [['numeric', 'Correlation matrix'], ['categorical', 'Categorical association matrix'], ['mixed', 'Mixed-variable associations']]) {
@@ -8013,7 +8147,7 @@ function datasetOverview(d, ids, filter = null) {
     if (d.kind === 'lists' && filter)
         throw Error('A dataset-wide filter requires an observation table. Filter independent lists in Variable Explorer.');
     const selection = d.kind === 'rectangular' ? (0, filters_js_1.selectRows)(d, [filter]) : null;
-    const rows = cols.map(c => { const values = selection ? selection.indices.map(i => c.values[i] ?? '') : c.values.slice(); const missing = values.filter(blank).length, filled = values.filter(v => !blank(v)), scale = c.level === 'scale', s = scale ? (0, engine_js_1.summary)(values) : null, valid = scale ? s.n : filled.length, invalid = values.length - missing - valid, unique = new Set(scale ? s.nums : filled).size; return { id: c.id, name: c.name, level: c.level, ordinalOrder: (0, model_js_1.ordinalLevels)(c), storage: c.storage, unit: c.unit ?? c.units ?? '', total: values.length, missing, invalid, valid, unique, constant: valid > 0 && unique === 1, possibleId: valid >= 10 && unique === valid && c.level !== 'identifier', stats: s ? Object.fromEntries(['mean', 'sd', 'min', 'q1', 'median', 'q3', 'max'].map(k => [k, clean(s[k])])) : null, values }; });
+    const rows = cols.map(c => { const values = selection ? selection.indices.map(i => c.values[i] ?? '') : c.values.slice(); const missing = values.filter(blank).length, filled = values.filter(v => !blank(v)), scale = c.level === 'scale', s = scale ? (0, engine_js_1.summary)(values) : null, valid = scale ? s.n : filled.length, invalid = values.length - missing - valid, unique = new Set(scale ? s.nums : filled).size; return { id: c.id, name: c.name, level: c.level, ordinalOrder: (0, model_js_1.ordinalLevels)(c), ...(c.librarySettings?.categoryLabels ? { categoryLabels: c.librarySettings.categoryLabels } : {}), storage: c.storage, unit: c.unit ?? c.units ?? '', total: values.length, missing, invalid, valid, unique, constant: valid > 0 && unique === 1, possibleId: valid >= 10 && unique === valid && c.level !== 'identifier', stats: s ? Object.fromEntries(['mean', 'sd', 'min', 'q1', 'median', 'q3', 'max'].map(k => [k, clean(s[k])])) : null, values }; });
     const total = rows.reduce((a, r) => a + r.total, 0), missing = rows.reduce((a, r) => a + r.missing, 0), invalid = rows.reduce((a, r) => a + r.invalid, 0);
     return { name: d.name, kind: d.kind, columns: d.columns.length, originalRows: selection?.total ?? null, retainedRows: selection?.included ?? null, filterExcluded: selection?.excluded ?? 0, filterIndeterminate: selection?.missing ?? 0, total, missing, invalid, rows, indices: selection?.indices ?? null };
 }
@@ -8114,8 +8248,8 @@ function categoryGraphModel({ kind, samples, settings: o }) { if (!['shared', 'p
     throw Error('Select nonmissing categorical observations.'); total += g.values.length; if (total > 100000)
     throw Error('Use at most 100,000 valid observations.'); const map = new Map(); for (const v of g.values)
     map.set(v, (map.get(v) || 0) + 1); const cats = [...map].map(([value, count]) => ({ value, count })); if (cats.length > 30)
-    throw Error('Use at most 30 categories per plot.'); const order = Array.isArray(g.ordinalOrder) ? g.ordinalOrder : []; const ordered = (0, model_js_1.orderedCategories)(cats.map(c => c.value), { level: 'ordinal', ordinalOrder: order }, (a, b) => a.localeCompare(b, undefined, { numeric: true })); const ranks = new Map(ordered.map((v, i) => [v, i])); cats.sort((a, b) => (kind === 'pareto' ? b.count - a.count : 0) || ranks.get(a.value) - ranks.get(b.value)); let cum = 0; return { label: g.label, n: g.values.length, excluded: g.excluded, cats: cats.map(c => ({ ...c, relative: c.count / g.values.length, cumulative: (cum += c.count) / g.values.length })) }; }); const orders = samples.map(g => Array.isArray(g.ordinalOrder) ? g.ordinalOrder : []), common = orders[0].length && orders.every(x => JSON.stringify(x) === JSON.stringify(orders[0])) ? orders[0] : []; const categories = (0, model_js_1.orderedCategories)(rows.flatMap(r => r.cats.map(c => c.value)), { level: 'ordinal', ordinalOrder: common }, (a, b) => a.localeCompare(b, undefined, { numeric: true })); if (kind === 'bar' && categories.length > 30)
-    throw Error('Use at most 30 distinct categories across bar charts.'); return { kind, settings: o, rows, categories }; }
+    throw Error('Use at most 30 categories per plot.'); const order = Array.isArray(g.ordinalOrder) ? g.ordinalOrder : []; const ordered = (0, model_js_1.orderedCategories)(cats.map(c => c.value), { level: 'ordinal', ordinalOrder: order }, (a, b) => a.localeCompare(b, undefined, { numeric: true })); const ranks = new Map(ordered.map((v, i) => [v, i])); cats.sort((a, b) => (kind === 'pareto' ? b.count - a.count : 0) || ranks.get(a.value) - ranks.get(b.value)); let cum = 0; return { label: g.label, n: g.values.length, excluded: g.excluded, cats: cats.map(c => ({ ...c, ...((0, model_js_1.categoryDisplay)(g, c.value) !== c.value ? { display: (0, model_js_1.categoryDisplay)(g, c.value) } : {}), relative: c.count / g.values.length, cumulative: (cum += c.count) / g.values.length })) }; }); const orders = samples.map(g => Array.isArray(g.ordinalOrder) ? g.ordinalOrder : []), common = orders[0].length && orders.every(x => JSON.stringify(x) === JSON.stringify(orders[0])) ? orders[0] : []; const categories = (0, model_js_1.orderedCategories)(rows.flatMap(r => r.cats.map(c => c.value)), { level: 'ordinal', ordinalOrder: common }, (a, b) => a.localeCompare(b, undefined, { numeric: true })); if (kind === 'bar' && categories.length > 30)
+    throw Error('Use at most 30 distinct categories across bar charts.'); const categoryDisplayNames = Object.fromEntries(categories.map(v => { const names = new Set(rows.flatMap(r => r.cats.filter(c => c.value === v).map(c => c.display ?? v))); return [v, names.size === 1 ? [...names][0] : v]; })); return { kind, settings: o, rows, categories, ...(Object.entries(categoryDisplayNames).some(([k, v]) => k !== v) ? { categoryDisplayNames } : {}) }; }
 function stemSummary(values, unit = 1) { if (!finite(unit) || unit <= 0 || Math.abs(Math.log10(unit) - Math.round(Math.log10(unit))) > 1e-10)
     throw Error('Leaf unit must be a positive power of 10, such as 0.1, 1 or 10.'); if (values.length > 1000)
     throw Error('Stem-and-leaf plots support up to 1,000 observations per variable.'); const map = new Map(); let rounded = 0; for (const v of values) {
@@ -10400,7 +10534,7 @@ $('profile-label').textContent = profile + ' profile';
 function clearAll() { if (!state.datasets.length)
     return; destructive('Clear all open datasets? Saved results and custom populations remain. Use Undo data change if available, or export a project backup before clearing.', () => { state.datasets = []; state.active = null; }); }
 function newProject() { if ((state.datasets.length || state.results.length || state.populations?.length) && !confirm('Start a new project? All open data, results and saved populations will be cleared. This cannot be undone. Save a project backup first if you need to keep your work.'))
-    return; $('analysis').firstElementChild?.pauseSimulation?.(); (0, method_comparisons_js_1.clearRandomizedComparisons)(); refreshAnalysis = null; receiveDiscrete = null; transferDiscrete = null; toolPanes.clear(); relatedStack.length = 0; comparisonSelection.clear(); comparisonInitialized.clear(); comparisonExpanded.clear(); comparisonFilters.clear(); comparisonSubsets.clear(); state = { datasets: [], active: null, results: [], nextUntitled: state.nextUntitled }; history.clear(); resetGrid(); save(); $('analysis').replaceChildren(welcome()); analysisId = null; calculatorId = null; $('calculator').replaceChildren(); renderData(); renderResults(); show('data'); }
+    return; $('analysis').firstElementChild?.pauseSimulation?.(); (0, method_comparisons_js_1.clearRandomizedComparisons)(); refreshAnalysis = null; receiveDiscrete = null; transferDiscrete = null; toolPanes.clear(); inferenceArguments.clear(); relatedStack.length = 0; comparisonSelection.clear(); comparisonInitialized.clear(); comparisonExpanded.clear(); comparisonFilters.clear(); comparisonSubsets.clear(); state = { datasets: [], active: null, results: [], nextUntitled: state.nextUntitled }; history.clear(); resetGrid(); save(); $('analysis').replaceChildren(welcome()); analysisId = null; calculatorId = null; $('calculator').replaceChildren(); renderData(); renderResults(); show('data'); }
 function addDataset(kind) { checkpoint(); const d = (0, model_js_1.emptyDataset)(kind); d.name = (0, model_js_1.nextUntitledName)(state); (0, model_js_1.importDataset)(state, d, 'new'); resetGrid(); save(); renderData(); }
 function renderData(focusTarget = null) {
     updateMenuMarks();
@@ -10990,7 +11124,7 @@ function sampleDialog(d) {
     function options() { return { name: name.value, size: size.value, columnId: column.value, definition: useFilter.checked ? editor.options() : null }; }
     derivationDialog('Random sample', [(0, dom_js_1.el)('p', { class: 'muted' }, 'Choose observations at random, with no observation selected twice. Every possible sample of the chosen size is equally likely. The original data stay unchanged. ' + (d.kind === 'lists' ? 'Select one independent list; missing or invalid values are excluded.' : 'Whole rows are sampled together; rows with missing values remain eligible unless filtered out.')), field('New dataset name', name), ...(d.kind === 'lists' ? [field('Source variable', column)] : []), field('Sample size', size), field('Random seed (optional)', seed, 'generator_seed'), (0, dom_js_1.button)('New random seed', () => { seed.value = String((0, generate_js_1.randomSeed)()); }), (0, dom_js_1.el)('label', {}, useFilter, ' Restrict eligible observations with a filter'), filterArea], () => { const p = (0, derived_js_1.prepareSample)(d, options()); return p.n + ' observations will be drawn from ' + p.eligible.length + ' eligible observations (' + p.total + ' original positions). Preview does not draw the sample.'; }, () => { const used = calculationSeed(seed), next = (0, derived_js_1.sampledDataset)(d, options(), (0, generate_js_1.seededRandom)(used)); next.metadata.sample.seed = used; checkpoint(); (0, model_js_1.importDataset)(state, next, 'new'); resetGrid(); save(); renderData(); notice('Random sample created.', 2000); });
 }
-function filterEditor(d, { initial = null, columnId = null, base = null, pairId = null, groupId = null, allowOutliers = true } = {}) {
+function filterEditor(d, { initial = null, columnId = null, base = null, pairId = null, groupId = null, groupLimit = 50, allowOutliers = true } = {}) {
     const bindings = (0, filters_js_1.filterBindings)(d, initial?.bindings), input = (0, dom_js_1.el)('input', { value: initial?.expression ?? '', placeholder: 'e.g. A >= 60 AND B = "Female"', autocomplete: 'off' }), status = (0, dom_js_1.el)('div', { class: 'filter-status', ariaLive: 'polite' });
     const choices = d.columns.filter(c => c.level === 'scale' && (d.kind === 'rectangular' || c.id === columnId)).map(c => [c.id, c.name]);
     if (pairId && pairId !== columnId && d.columns.some(c => c.id === pairId && c.level === 'scale'))
@@ -11006,7 +11140,7 @@ function filterEditor(d, { initial = null, columnId = null, base = null, pairId 
         f.outlier = { columnId: isDiff ? columnId : variable.value, ...(isDiff ? { differenceId: pairId } : {}), method: method.value, mode: mode.value, ...(scope.value === 'pooled' && method.value !== 'limits' ? { reference: 'pooled' } : {}), ...(method.value === 'limits' ? { lower: low.value.trim() ? (0, numerical_js_1.expression)(low.value) : null, upper: high.value.trim() ? (0, numerical_js_1.expression)(high.value) : null } : { multiplier: (0, numerical_js_1.expression)(k.value) }) };
     } return f; };
     function selections() { const f = options(); if (!groupId)
-        return [{ label: 'Selected observations', definitions: [base, f] }]; const ordinary = [base, f].filter(Boolean).filter(x => x.expression).map(({ outlier, ...x }) => x); const groups = (0, filters_js_1.groupFilters)(d, groupId, '', { targetId: columnId, base: ordinary }); return groups.map(g => ({ label: (0, filters_js_1.describeFilter)(d, g), definitions: [base, f, g] })); }
+        return [{ label: 'Selected observations', definitions: [base, f] }]; const ordinary = [base, f].filter(Boolean).filter(x => x.expression).map(({ outlier, ...x }) => x); const groups = (0, filters_js_1.groupFilters)(d, groupId, '', { targetId: columnId, base: ordinary, maxGroups: groupLimit }); return groups.map(g => ({ label: (0, filters_js_1.describeFilter)(d, g), definitions: [base, f, g] })); }
     function results(showGraph = false) { return selections().map(x => ({ ...x, result: (0, filters_js_1.selectRows)(d, x.definitions, { columnId, pairId, includePreview: showGraph }) })); }
     function preview() { return results().map(({ label, result }) => (groupId ? label + ': ' : '') + `${result.included} of ${result.total} observations match; ${result.ordinaryExcluded} excluded by ordinary conditions; ${result.ordinaryIndeterminate} indeterminate ordinary conditions; ${result.screeningExcluded} excluded by outlier rules; ${result.screeningMissing} missing/invalid screening values.` + outlierReport(result)).join(' · '); }
     function renderStatus() { const rows = results(); if (!rows.length) {
@@ -11063,7 +11197,7 @@ function filterEditor(d, { initial = null, columnId = null, base = null, pairId 
     const variables = Object.entries(bindings).filter(([a, id]) => d.kind === 'rectangular' || id === columnId).map(([a, id]) => { const c = d.columns.find(c => c.id === id); const b = (0, dom_js_1.button)(a + ' — ' + (c?.name ?? '[deleted variable]'), () => insert(a)); b.disabled = !c; return b; });
     const keys = ['<', '≤', '=', '≠', '≥', '>', ' AND ', ' OR ', 'NOT ', '(', ')', '+', '−', '*', '/', '^', 'missing(', 'present('];
     const controls = (0, dom_js_1.el)('div', { class: 'filter-keypad' }, keys.map(k => (0, dom_js_1.button)(k.trim(), () => insert(k === '−' ? '-' : k))));
-    const guide = details('Variables, operators and examples', (0, dom_js_1.el)('div', { class: 'filter-keypad' }, variables), controls, (0, dom_js_1.el)('p', { class: 'muted' }, 'Use column letters, double quotes for categories (including numeric category codes), and AND, OR, NOT. Examples: A >= 60; A > B; abs(A-B) <= 5; B = "Female". Use missing(A) or present(A) to explicitly select missing or valid values. Arithmetic functions: sqrt, abs, ln (or log), log10, exp. Percentages use %, e.g. 95%. Combine interval bounds with AND.'));
+    const guide = details('Variables, operators and examples', (0, dom_js_1.el)('div', { class: 'filter-keypad' }, variables), controls, (0, dom_js_1.el)('p', { class: 'muted' }, 'Use column letters, double quotes for categories (including stored numeric category codes, not their descriptive labels), and AND, OR, NOT. Examples: A >= 60; A > B; abs(A-B) <= 5; B = "Female". Use missing(A) or present(A) to explicitly select missing or valid values. Arithmetic functions: sqrt, abs, ln (or log), log10, exp. Percentages use %, e.g. 95%. Combine interval bounds with AND.'));
     update();
     return { options, preview, element: (0, dom_js_1.el)('div', { class: 'filter-editor' }, completeness, field('Filter expression', input, 'filter_expression'), guide, allowOutliers && choices.length ? screening : null, allowOutliers ? manualGroupField : null, status, allowOutliers && choices.length ? previewSection : null) };
 }
@@ -11077,9 +11211,9 @@ function filterDialog(d) {
     derivationDialog('Filter observations', [(0, dom_js_1.el)('p', { class: 'muted' }, d.kind === 'lists' ? 'Create a separate dataset containing matching values from one independent list. Other lists are not aligned or copied. The original dataset remains unchanged.' : 'Create a new dataset containing the entire rows that meet the filter. The original dataset remains open and unchanged.'), field('New dataset name', name), ...(d.kind === 'lists' ? [field('Source variable', column)] : []), area], () => { if (!name.value.trim())
         throw Error('Enter a name for the filtered dataset.'); return editor.preview(); }, () => { const next = (0, transformations_js_1.filteredDataset)(d, options()); checkpoint(); (0, model_js_1.importDataset)(state, next, 'new'); resetGrid(); save(); renderData(); notice('Filtered dataset created.', 2000); });
 }
-function temporaryFilterDialog(d, { initial = null, columnId = null, base = null, pairId = null, groupId = null, onApply, title = 'Filter selection' }) { const editor = filterEditor(d, { initial, columnId, base, pairId, groupId }); derivationDialog(title, [(0, dom_js_1.el)('p', { class: 'muted' }, 'This is a temporary selection for analysis. It does not delete rows, edit the source dataset, or create a new dataset.'), editor.element], editor.preview, () => { editor.preview(); onApply(editor.options()); }); }
+function temporaryFilterDialog(d, { initial = null, columnId = null, base = null, pairId = null, groupId = null, groupLimit = 50, onApply, title = 'Filter selection' }) { const editor = filterEditor(d, { initial, columnId, base, pairId, groupId, groupLimit }); derivationDialog(title, [(0, dom_js_1.el)('p', { class: 'muted' }, 'This is a temporary selection for analysis. It does not delete rows, edit the source dataset, or create a new dataset.'), editor.element], editor.preview, () => { editor.preview(); onApply(editor.options()); }); }
 // Shared optional analysis filter. The condition belongs to the selected source, not to the dataset itself.
-function outlierReport(p) { return (p.outliers?.length && p.ordinaryIncluded !== undefined ? ` • ${p.ordinaryIncluded} observations after ordinary conditions.` : '') + (p.outliers ?? []).map(r => ` • Fences: ${r.lower === null ? 'none' : fmt(r.lower)} to ${r.upper === null ? 'none' : fmt(r.upper)}; ${r.valid} valid screening values${r.referenceScope === 'pooled' ? ` (${r.referenceValid} valid in pooled reference)` : ''}, ${r.outliers} flagged, ${r.missing} missing/invalid, ${r.retained} retained by this rule. ${r.warnings.join(' ')}${r.flaggedValues?.length ? ' Flagged positions (first 20): ' + r.flaggedValues.map(x => x.position + ' (' + fmt(x.value) + ')').join(', ') + '.' : ''}`).join(''); }
+function outlierReport(p) { return (p.outliers?.length && p.ordinaryIncluded !== undefined ? ` • ${p.ordinaryIncluded} observations after ordinary conditions.` : '') + (p.outliers ?? []).map(r => ` • ${r.groupLabel !== undefined ? r.groupLabel + ': ' : ''}Fences: ${r.lower === null ? 'none' : fmt(r.lower)} to ${r.upper === null ? 'none' : fmt(r.upper)}; ${r.valid} valid screening values${r.referenceScope === 'pooled' ? ` (${r.referenceValid} valid in pooled reference)` : ''}, ${r.outliers} flagged, ${r.missing} missing/invalid, ${r.retained} retained by this rule. ${r.warnings.join(' ')}${r.flaggedValues?.length ? ' Flagged positions (first 20): ' + r.flaggedValues.map(x => x.position + ' (' + fmt(x.value) + ')').join(', ') + '.' : ''}`).join(''); }
 function analysisFilter(getSource, onChange) {
     const filters = new Map(), area = (0, dom_js_1.el)('div', { class: 'analysis-filter' });
     let key = null;
@@ -11090,7 +11224,7 @@ function analysisFilter(getSource, onChange) {
         return;
     } area.hidden = false; key = x.key; const f = get(); const status = (0, dom_js_1.el)('span', { class: 'muted' }); if (f) {
         try {
-            const groups = x.groupId ? (0, filters_js_1.groupFilters)(x.d, x.groupId, '', { targetId: x.columnId, base: f }) : [null];
+            const groups = x.groupId ? (0, filters_js_1.groupFilters)(x.d, x.groupId, '', { targetId: x.columnId, base: f, maxGroups: x.groupLimit ?? 50 }) : [null];
             status.textContent = 'Active analysis filter: ' + (0, filters_js_1.describeFilter)(x.d, f) + ' — ' + groups.map(g => { const p = (0, filters_js_1.selectRows)(x.d, [f, g], { columnId: x.columnId, pairId: x.pairId }); return (g ? (0, filters_js_1.describeFilter)(x.d, g) + ': ' : '') + p.included + ' of ' + p.total + ' observations match' + outlierReport(p); }).join(' · ');
         }
         catch (e) {
@@ -11098,7 +11232,7 @@ function analysisFilter(getSource, onChange) {
             status.classList.add('filter-error');
         }
     } const edit = (0, dom_js_1.button)(f ? 'Edit filter' : 'Add filter', () => { const current = getSource(); if (!current)
-        return; temporaryFilterDialog(current.d, { initial: get(), columnId: current.columnId, pairId: current.pairId, groupId: current.groupId, title: 'Filter analysis observations', onApply: definition => { filters.set(current.key, definition); refresh(); onChange(); } }); }); area.append((0, dom_js_1.el)('div', { class: 'toolbar' }, edit, f ? (0, dom_js_1.button)('Remove filter', () => { filters.delete(key); refresh(); onChange(); }) : null), ...(f ? [status] : [])); }
+        return; temporaryFilterDialog(current.d, { initial: get(), columnId: current.columnId, pairId: current.pairId, groupId: current.groupId, groupLimit: current.groupLimit ?? 50, title: 'Filter analysis observations', onApply: definition => { filters.set(current.key, definition); refresh(); onChange(); } }); }); area.append((0, dom_js_1.el)('div', { class: 'toolbar' }, edit, f ? (0, dom_js_1.button)('Remove filter', () => { filters.delete(key); refresh(); onChange(); }) : null), ...(f ? [status] : [])); }
     const controller = { element: area, get, refresh, sourceKey: () => getSource()?.key ?? null, set(value) { const x = getSource(); if (!x)
             return; if (value)
             filters.set(x.key, value);
@@ -11121,7 +11255,7 @@ function projectForm() {
     let pending = null;
     const restore = (0, dom_js_1.button)('Restore project', () => { if (!pending)
         return; if ((state.datasets.length || state.results.length || state.populations?.length) && !confirm('Replace all open datasets, saved results and populations with this project? This cannot be undone. Save the current project backup first if needed.'))
-        return; $('analysis').firstElementChild?.pauseSimulation?.(); refreshAnalysis = null; receiveDiscrete = null; transferDiscrete = null; toolPanes.clear(); relatedStack.length = 0; comparisonSelection.clear(); comparisonInitialized.clear(); comparisonExpanded.clear(); comparisonFilters.clear(); comparisonSubsets.clear(); history.clear(); (0, method_comparisons_js_1.clearRandomizedComparisons)(); state = pending; resetGrid(); analysisId = null; calculatorId = null; $('analysis').replaceChildren(welcome()); $('calculator').replaceChildren(); save(); renderData(); renderResults(); show('data'); }, 'primary');
+        return; $('analysis').firstElementChild?.pauseSimulation?.(); refreshAnalysis = null; receiveDiscrete = null; transferDiscrete = null; toolPanes.clear(); inferenceArguments.clear(); relatedStack.length = 0; comparisonSelection.clear(); comparisonInitialized.clear(); comparisonExpanded.clear(); comparisonFilters.clear(); comparisonSubsets.clear(); history.clear(); (0, method_comparisons_js_1.clearRandomizedComparisons)(); state = pending; resetGrid(); analysisId = null; calculatorId = null; $('analysis').replaceChildren(welcome()); $('calculator').replaceChildren(); save(); renderData(); renderResults(); show('data'); }, 'primary');
     restore.disabled = true;
     let sequence = 0;
     file.onchange = async () => { const token = ++sequence; pending = null; restore.disabled = true; const f = file.files?.[0]; if (!f) {
@@ -11275,7 +11409,7 @@ async function library() {
     $('analysis').replaceChildren(p);
     show('analysis');
     try {
-        const catalog = (await (0, config_js_1.json)('datasets/catalog.json')).filter(entry => (0, library_js_1.libraryVisible)(entry, config)), search = (0, dom_js_1.el)('input', { type: 'search', placeholder: 'Search datasets', 'aria-label': 'Search datasets' }), body = (0, dom_js_1.el)('div'), openFolders = new Set();
+        const catalog = (0, library_js_1.libraryCatalogEntries)(await (0, config_js_1.json)('datasets/catalog.json')).filter(entry => (0, library_js_1.libraryVisible)(entry, config)), search = (0, dom_js_1.el)('input', { type: 'search', placeholder: 'Search datasets', 'aria-label': 'Search datasets' }), body = (0, dom_js_1.el)('div'), openFolders = new Set();
         function makeCard(entry) { const card = (0, dom_js_1.el)('div', { class: 'panel' }, (0, dom_js_1.el)('h3', {}, entry.name), (0, dom_js_1.el)('p', { class: 'muted' }, [entry.category, entry.rows ? entry.rows + ' rows' : null, entry.variables ? entry.variables + ' variables' : null].filter(Boolean).join(' · '))); const mode = (0, dom_js_1.select)([['new', 'Open new dataset'], ['active', 'Replace active dataset'], ['all', 'Replace all data']]); const info = (0, dom_js_1.el)('p', { class: 'library-description-text' }, ''); const description = (0, dom_js_1.el)('details', { class: 'library-description' }, (0, dom_js_1.el)('summary', {}, 'Description'), info); let descriptionLoaded = false, descriptionLoading = false; async function get(name) { const r = await fetch((0, library_js_1.libraryPath)(entry, name)); if (!r.ok)
             throw Error('Cannot read ' + name); return r.text(); } description.addEventListener('toggle', async () => { if (!description.open || descriptionLoaded || descriptionLoading)
             return; descriptionLoading = true; info.textContent = 'Loading description…'; try {
@@ -11350,7 +11484,7 @@ function variableOptions(scaleOnly = false) { const opts = []; for (const d of s
 function resolve(key) { const [di, ci] = (key || '').split('|'), d = state.datasets.find(x => x.id === di), c = d?.columns.find(x => x.id === ci); if (!d || !c)
     throw Error('Select a current dataset and variable.'); return { d, c }; }
 function subsetLabel(d) { const s = d.metadata?.subset; return typeof s?.condition === 'string' ? 'Subset at creation: ' + s.condition + ' (' + s.included + ' of ' + s.originalRows + ' ' + (s.unit ?? 'rows') + ' from ' + s.sourceName + ')' : ''; }
-function source(d, c) { return { id: d.id, revision: d.revision, name: d.name, variable: c?.name || '', ...(c ? { variableId: c.id } : {}), ...(subsetLabel(d) ? { subset: subsetLabel(d) } : {}) }; }
+function source(d, c) { return { id: d.id, revision: d.revision, name: d.name, variable: c?.name || '', ...(c ? { variableId: c.id, ...(c.librarySettings?.categoryLabels && c.level !== 'scale' && c.level !== 'identifier' ? { categoryLabels: structuredClone(c.librarySettings.categoryLabels) } : {}) } : {}), ...(subsetLabel(d) ? { subset: subsetLabel(d) } : {}) }; }
 function addResult(result, sources = [], comparison) { const snap = { id: (0, model_js_1.uid)(), created: new Date().toISOString(), result, sources, ...(comparison ? { comparisonInput: comparison } : {}) }; if (config.showResultsWorkspace !== false) {
     state.results.unshift(snap);
     save();
@@ -11385,7 +11519,7 @@ else if (m.kind === 'dotplot') {
 else if (graphs_js_1.categoricalKinds.includes(m.kind)) {
     appendDefined(p, (0, dom_js_1.el)('p', { class: 'muted' }, m.kind === 'pareto' ? (m.settings.showCumulative === false ? 'Categories are ordered from most to least frequent. The table still gives the running percentages.' : 'Categories are ordered from most to least frequent. The line shows the running percentage of observations as categories are added.') : m.kind === 'pie' ? 'Each slice shows the fraction of observations in that category.' : m.settings.axis === 'stacked' ? 'Each bar represents one variable or group, with segments for its categories.' : m.settings.axis === 'grouped' ? 'Each category has separate bars for each variable or group. Relative frequencies use each group’s own denominator.' : 'Bars show category frequencies.'));
     for (const row of m.rows)
-        appendDefined(p, details('Frequency table — ' + row.label, (0, dom_js_1.table)(['Category', term('Frequency', 'frequency'), term('Relative frequency', 'relative_frequency'), 'Percent', ...(m.kind === 'pareto' ? [term('Cumulative percent', 'cumulative_relative_frequency')] : [])], row.cats.map(c => [c.value, c.count, fmt(c.relative), fmt(c.relative * 100) + '%', ...(m.kind === 'pareto' ? [fmt(c.cumulative * 100) + '%'] : [])]))));
+        appendDefined(p, details('Frequency table — ' + row.label, (0, dom_js_1.table)(['Category', term('Frequency', 'frequency'), term('Relative frequency', 'relative_frequency'), 'Percent', ...(m.kind === 'pareto' ? [term('Cumulative percent', 'cumulative_relative_frequency')] : [])], row.cats.map(c => [c.display ?? c.value, c.count, fmt(c.relative), fmt(c.relative * 100) + '%', ...(m.kind === 'pareto' ? [fmt(c.cumulative * 100) + '%'] : [])]))));
 }
 else if (m.kind === 'stem') {
     appendDefined(p, (0, dom_js_1.el)('p', { class: 'muted' }, 'Key: 2 | 3 represents 23 × leaf unit; −2 | 3 represents −23 × leaf unit. Values are rounded to the selected leaf unit if necessary.'));
@@ -11588,7 +11722,7 @@ function renderGeneralQQ(p, m) {
 }
 function diagnosticForm(kind) {
     const style = plotSettings(kind, run);
-    const paired = ['scatter', 'residual', 'paired'].includes(kind), time = kind === 'time', out = (0, dom_js_1.el)('div'), a = (0, dom_js_1.select)([]), b = (0, dom_js_1.select)([]), mode = (0, dom_js_1.select)([['sequence', 'Original row / list order'], ['numeric', 'Numeric time variable']], 'sequence'), fit = (0, dom_js_1.el)('input', { type: 'checkbox', checked: true }), qqLine = (0, dom_js_1.el)('input', { type: 'checkbox', checked: true }), connect = (0, dom_js_1.el)('input', { type: 'checkbox', checked: true }), residualAxis = (0, dom_js_1.select)([['fitted', 'Predicted (fitted) values'], ['predictor', 'Explanatory variable']], 'fitted'), title = (0, dom_js_1.el)('input', { maxLength: 200, placeholder: diagnostic_graphs_js_2.diagnosticTitles[kind] }), xLabel = (0, dom_js_1.el)('input', { maxLength: 200, placeholder: 'Automatic' }), yLabel = (0, dom_js_1.el)('input', { maxLength: 200, placeholder: 'Automatic' });
+    const paired = ['scatter', 'residual', 'paired'].includes(kind), time = kind === 'time', out = (0, dom_js_1.el)('div'), a = (0, dom_js_1.select)([]), b = (0, dom_js_1.select)([]), mode = (0, dom_js_1.select)([['sequence', 'Original row / list order'], ['numeric', 'Numeric time variable']], 'sequence'), fit = (0, dom_js_1.el)('input', { type: 'checkbox', checked: kind !== 'scatter' }), identity = (0, dom_js_1.el)('input', { type: 'checkbox', checked: false }), qqLine = (0, dom_js_1.el)('input', { type: 'checkbox', checked: true }), connect = (0, dom_js_1.el)('input', { type: 'checkbox', checked: true }), residualAxis = (0, dom_js_1.select)([['fitted', 'Predicted (fitted) values'], ['predictor', 'Explanatory variable']], 'fitted'), title = (0, dom_js_1.el)('input', { maxLength: 200, placeholder: diagnostic_graphs_js_2.diagnosticTitles[kind] }), xLabel = (0, dom_js_1.el)('input', { maxLength: 200, placeholder: 'Automatic' }), yLabel = (0, dom_js_1.el)('input', { maxLength: 200, placeholder: 'Automatic' });
     let current = null, src = [], fingerprint = '';
     const needsPair = () => paired || time && mode.value === 'numeric';
     const af = field(paired ? (kind === 'paired' ? 'First quantitative variable' : 'Explanatory variable (horizontal)') : 'Quantitative variable', a), bf = field(paired ? (kind === 'paired' ? 'Second quantitative variable' : 'Response variable (vertical)') : 'Numeric time variable', b);
@@ -11632,7 +11766,7 @@ function diagnosticForm(kind) {
                 xValues.push(paired ? first : second);
         }
         const second = q?.c.name || '', sample = { label: d.name + ' / ' + c.name + (q ? ' and ' + second : ''), values, positions, excluded: selection.included - values.length, ...(q ? { xValues, firstLabel: c.name, secondLabel: second } : {}) };
-        const settings = { title: title.value.trim(), xLabel: xLabel.value.trim() || (kind === 'qq' ? 'Expected standard normal quantile' : kind === 'residual' ? (residualAxis.value === 'fitted' ? 'Predicted ' + second : c.name) : kind === 'paired' ? 'Measurement' : time ? (mode.value === 'sequence' ? 'Original position' : second) : c.name), yLabel: yLabel.value.trim() || (kind === 'residual' ? 'Residual (observed − predicted)' : kind === 'paired' ? 'Value' : paired ? second : c.name), fit: fit.checked, qqLine: qqLine.checked, connect: connect.checked, residualAxis: residualAxis.value, timeMode: mode.value, appearance: style.get() };
+        const settings = { title: title.value.trim(), xLabel: xLabel.value.trim() || (kind === 'qq' ? 'Expected standard normal quantile' : kind === 'residual' ? (residualAxis.value === 'fitted' ? 'Predicted ' + second : c.name) : kind === 'paired' ? 'Measurement' : time ? (mode.value === 'sequence' ? 'Original position' : second) : c.name), yLabel: yLabel.value.trim() || (kind === 'residual' ? 'Residual (observed − predicted)' : kind === 'paired' ? 'Value' : paired ? second : c.name), fit: fit.checked, identity: identity.checked, qqLine: qqLine.checked, connect: connect.checked, residualAxis: residualAxis.value, timeMode: mode.value, appearance: style.get() };
         const result = { type: 'graph', kind, title: settings.title || diagnostic_graphs_js_2.diagnosticTitles[kind], settings, samples: [sample] };
         src = [source(d, c), ...(q ? [source(d, q.c)] : [])];
         Object.assign(src[0], { originalCount: selection.total, matchingCount: selection.included, filterExcluded: selection.excluded, filterIndeterminate: selection.missing, validCount: values.length, ...(selection.definitions.length ? { filter: selection.definitions[0], filters: selection.definitions, filterDescription: selection.definitions.map(x => (0, filters_js_1.describeFilter)(d, x)).join(' AND ') } : {}), ...(selection.outliers ? { outliers: selection.outliers, ordinaryIncluded: selection.ordinaryIncluded } : {}) });
@@ -11653,14 +11787,14 @@ function diagnosticForm(kind) {
     a.onchange = () => { refreshChoices(); run(); };
     b.onchange = () => { filter.refresh(); run(); };
     mode.onchange = () => { refreshChoices(); run(); };
-    for (const x of [fit, qqLine, connect, residualAxis, title, xLabel, yLabel])
+    for (const x of [fit, identity, qqLine, connect, residualAxis, title, xLabel, yLabel])
         x.addEventListener('change', run);
     refreshChoices();
     fingerprint = revision();
     refreshAnalysis = () => { const old = fingerprint; refreshChoices(); if (old !== revision())
         run(); };
     run();
-    return [(0, dom_js_1.panel)(diagnostic_graphs_js_2.diagnosticTitles[kind], (0, dom_js_1.el)('p', {}, term(diagnosticDescriptions[kind], 'graph_' + kind)), ...(time ? [field('Order observations by', mode, 'graph_time')] : []), af, bf, filter.element, details('Graph settings', ...(kind === 'scatter' ? [(0, dom_js_1.el)('label', {}, fit, ' Show least-squares regression line ', help('regression_line', 'Least-squares regression line'))] : kind === 'qq' ? [(0, dom_js_1.el)('label', {}, qqLine, ' Show quartile reference line')] : kind === 'residual' ? [field('Horizontal axis', residualAxis, 'residual')] : time ? [(0, dom_js_1.el)('label', {}, connect, ' Connect consecutive points')] : []), field('Graph title (optional)', title), field('Horizontal axis label (optional)', xLabel), field('Vertical axis label (optional)', yLabel), style.element), (0, dom_js_1.button)('Draw graph', run, 'primary')), out];
+    return [(0, dom_js_1.panel)(diagnostic_graphs_js_2.diagnosticTitles[kind], (0, dom_js_1.el)('p', {}, term(diagnosticDescriptions[kind], 'graph_' + kind)), ...(time ? [field('Order observations by', mode, 'graph_time')] : []), af, bf, filter.element, details('Graph settings', ...(kind === 'scatter' ? [(0, dom_js_1.el)('label', {}, fit, ' Show least-squares regression line ', help('regression_line', 'Least-squares regression line')), (0, dom_js_1.el)('label', {}, identity, ' Show line of equality (y = x) ', help('line_of_equality', 'Line of equality (y = x)'))] : kind === 'qq' ? [(0, dom_js_1.el)('label', {}, qqLine, ' Show quartile reference line')] : kind === 'residual' ? [field('Horizontal axis', residualAxis, 'residual')] : time ? [(0, dom_js_1.el)('label', {}, connect, ' Connect consecutive points')] : []), field('Graph title (optional)', title), field('Horizontal axis label (optional)', xLabel), field('Vertical axis label (optional)', yLabel), style.element), (0, dom_js_1.button)('Draw graph', run, 'primary')), out];
 }
 function renderNormality(p, m, residuals = false) {
     appendDefined(p, (0, dom_js_1.el)('p', {}, 'Use these graphs and numbers together to decide whether a normal distribution (a symmetric, bell-shaped model) is reasonable for the data. They describe the sample; they do not prove that the population is normal. Small samples may show irregular patterns just by chance.'));
@@ -11740,10 +11874,10 @@ function graphForm(kind) {
                 if (samples.length + groups.length > 12)
                     throw Error('Use at most 12 graph samples or groups.');
                 for (const g of groups) {
-                    const sample = (0, filters_js_1.selectSample)(d, c.id, [f, g]), stats = categorical ? (() => { const nums = sample.values.filter(v => String(v ?? '').trim() !== '').map(String); return { nums, n: nums.length, excluded: sample.values.length - nums.length }; })() : (0, engine_js_1.summary)(sample.values), label = d.name + ' / ' + c.name + (g ? ' — ' + d.columns.find(x => x.id === item.group.value).name + ': ' + JSON.parse(g.expression.slice(g.expression.indexOf(' = ') + 3)) : '');
+                    const sample = (0, filters_js_1.selectSample)(d, c.id, [f, g]), stats = categorical ? (() => { const nums = sample.values.filter(v => String(v ?? '').trim() !== '').map(String); return { nums, n: nums.length, excluded: sample.values.length - nums.length }; })() : (0, engine_js_1.summary)(sample.values), label = d.name + ' / ' + c.name + (g ? ' — ' + d.columns.find(x => x.id === item.group.value).name + ': ' + (0, model_js_1.categoryDisplay)(d.columns.find(x => x.id === item.group.value), JSON.parse(g.expression.slice(g.expression.indexOf(' = ') + 3))) : '');
                     if (!stats.n)
                         throw Error('No valid observations in ' + label + '. Edit or remove the filter or grouping.');
-                    samples.push({ label, values: stats.nums, excluded: stats.excluded, ...(categorical && (0, model_js_1.ordinalLevels)(c).length ? { ordinalOrder: (0, model_js_1.ordinalLevels)(c) } : {}), ...(binned && axis.value === 'parallel' ? { classes: classOptions(item.classes.mode, item.classes.count, item.classes.width, item.classes.start) } : {}) });
+                    samples.push({ label, values: stats.nums, excluded: stats.excluded, ...(categorical && (0, model_js_1.ordinalLevels)(c).length ? { ordinalOrder: (0, model_js_1.ordinalLevels)(c) } : {}), ...(categorical && c.librarySettings?.categoryLabels ? { categoryLabels: structuredClone(c.librarySettings.categoryLabels) } : {}), ...(binned && axis.value === 'parallel' ? { classes: classOptions(item.classes.mode, item.classes.count, item.classes.width, item.classes.start) } : {}) });
                     const record = source(d, c);
                     Object.assign(record, { originalCount: sample.total, matchingCount: sample.included, filterExcluded: sample.excluded, filterIndeterminate: sample.missing, validCount: stats.n, ...(sample.definitions.length ? { filter: sample.definitions[0], filters: sample.definitions, filterDescription: sample.definitions.map(x => (0, filters_js_1.describeFilter)(d, x)).join(' AND ') } : {}), ...(sample.outliers ? { outliers: sample.outliers, ordinaryIncluded: sample.ordinaryIncluded } : {}) });
                     src.push(record);
@@ -11834,6 +11968,259 @@ function testSetup(id) {
 }
 // Capture only named analysis inputs, never result controls or actions. Match repeated sample
 // fields in order and copy filters only when their actual source keys match.
+// Session-local, family-scoped inference arguments. The cached panes remain responsible
+// for method-specific options and historical result views. Shared fields are reconciled
+// on navigation even if the student has not pressed Calculate.
+const inferenceArguments = new Map();
+function argumentFamily(id) {
+    if (!id)
+        return null;
+    if (/^test\.(mean|median)\.(one|two|paired)\./.test(id))
+        return 'mean.' + id.split('.')[2];
+    if (/^interval\.mean\.(one|two|paired)/.test(id))
+        return 'mean.' + id.split('.')[2];
+    if (/^test\.proportion\.(one|two|paired)\./.test(id) || /^interval\.proportion\.(one|two)$/.test(id))
+        return 'proportion.' + id.split('.')[2];
+    if (id === 'test.variance.one' || id === 'interval.variance.one')
+        return 'variance.one';
+    if (id === 'test.variance.two')
+        return 'variance.two';
+    if (id.startsWith('test.correlation.') || id === 'test.regression.slope')
+        return 'correlation';
+    if (id.startsWith('test.normality.'))
+        return 'normality';
+    if (id.startsWith('test.randomness.'))
+        return 'randomness';
+    if (id.startsWith('test.anova.') || id.startsWith('test.spread.'))
+        return 'group-comparisons';
+    return null;
+}
+function argumentProcedure(head) { return head?.dataset.primaryMethod || head?.dataset.argumentProcedure; }
+function argumentControls(head) {
+    const id = argumentProcedure(head), family = argumentFamily(id);
+    if (!family)
+        return null;
+    const form = head.querySelector('form');
+    if (!form)
+        return null;
+    const fields = new Map(), seen = new Map();
+    let mode = null;
+    for (const f of form.querySelectorAll('.field')) {
+        const c = ['input', 'select', 'textarea'].map(t => f.querySelector(t)).find(Boolean), name = c?.switchLabel;
+        if (!name)
+            continue;
+        if (name === 'Input mode') {
+            mode = c;
+            continue;
+        }
+        let key = null;
+        if (name === 'Sample size n' || /^Sample size n [12]$/.test(name))
+            key = 'n' + (name.endsWith(' 2') ? '2' : '1');
+        else if (/^Sample mean(?: [12])?$/.test(name))
+            key = 'mean' + (name.endsWith(' 2') ? '2' : '1');
+        else if (/^Sample SD(?: [12])?$/.test(name))
+            key = 'sd' + (name.endsWith(' 2') ? '2' : '1');
+        else if (/^Number of successes(?: [12])?$/.test(name))
+            key = 'count' + (name.endsWith(' 2') ? '2' : '1');
+        else if (/^Success category(?: [12])?$/.test(name))
+            key = 'success' + (name.endsWith(' 2') ? '2' : '1');
+        else if (/^(?:Quantitative variable|Outcome variable)(?: [12])?$/.test(name) || name === 'First quantitative variable' || name === 'Second quantitative variable' || name === 'Sequence variable')
+            key = 'var' + (name.endsWith(' 2') || name === 'Second quantitative variable' ? '2' : '1');
+        else if (name === 'Sample variable' || name === 'Sample label') {
+            const i = (seen.get(name) || 0) + 1;
+            seen.set(name, i);
+            if (family === 'group-comparisons' || i <= 2)
+                key = (name === 'Sample variable' ? 'var' : 'sampleLabel') + i;
+        }
+        else if (name === 'Response variable' && family === 'group-comparisons')
+            key = 'groupResponse';
+        else if (name === 'Grouping variable' && family === 'group-comparisons')
+            key = 'groupVariable';
+        else if (name === 'Predictor (x)')
+            key = 'var1';
+        else if (name === 'Response (y)')
+            key = 'var2';
+        else if (name === 'H₁' && family !== 'randomness')
+            key = id.startsWith('test.median.') ? 'medianAlternative' : 'alternative';
+        else if (name === 'Hypothesized mean (μ₀)' || name === 'Hypothesized proportion (p₀)')
+            key = 'reference';
+        else if (name === 'Hypothesized median' || name === 'Hypothesized median difference')
+            key = 'medianReference';
+        else if (name === 'Hypothesized value')
+            key = 'reference';
+        else if (name === 'Parameter' && family.startsWith('variance.'))
+            key = 'parameter';
+        else if (['Both successes', 'First only', 'Second only', 'Neither'].includes(name))
+            key = 'cell' + ['Both successes', 'First only', 'Second only', 'Neither'].indexOf(name);
+        if (key)
+            fields.set(key, c);
+    }
+    // Rank-sum accepts either two separately selected samples or a grouped table. Only
+    // the former has a direct representation in the two-mean forms. Keep grouped and
+    // snapshot selections private to that procedure rather than silently reinterpret them.
+    const groupedRank = id === 'test.median.two.ranksum';
+    const actualMode = () => mode?.value ?? 'raw';
+    const transferable = () => actualMode() !== 'snapshot' && (!groupedRank || actualMode() !== 'grouped');
+    const normalizedMode = () => actualMode() === 'separate' && family !== 'group-comparisons' ? 'raw' : actualMode();
+    return { id, family, head, fields, mode, groupedRank, transferable, normalizedMode, filters: [...form.querySelectorAll('.analysis-filter')].map(a => a.analysisFilterController).filter(Boolean) };
+}
+function argumentVisible(c) { return !c.closest('[hidden]'); }
+function argumentRawKey(k) { return /^(var|success)\d+$/.test(k); }
+function argumentStore(head) { return head.argumentStore ?? inferenceArguments; }
+function argumentFilterSlot(spec, i) { return spec.groupedRank ? i - 1 : i; }
+function captureMethodOptions(inputs, head) { const form = head.querySelector('form'); if (!form)
+    return; for (const c of [...form.querySelectorAll('input')].flatMap(x => [x, x.autoSeed].filter(Boolean))) {
+    const name = c.switchLabel;
+    if (!['Random seed', 'Resampling repetitions', 'Simulation repetitions', 'Generate new random seed each calculation'].includes(name))
+        continue;
+    const old = inputs.values.get(name + '#0');
+    if (!old?.visible || c.closest('[hidden]'))
+        continue;
+    if (c.type === 'checkbox')
+        c.checked = old.checked;
+    else
+        c.value = old.value;
+} }
+function argumentSummaryKey(k) { return /^(n|mean|sd|count)[12]$|^cell[0-3]$/.test(k); }
+function readArguments(spec) { return { mode: spec.normalizedMode(), values: Object.fromEntries([...spec.fields].filter(([, c]) => argumentVisible(c)).map(([k, c]) => [k, c.value])) }; }
+function captureArguments(head) {
+    const spec = argumentControls(head);
+    if (!spec)
+        return;
+    if (!spec.transferable()) {
+        if (spec.groupedRank && spec.mode?.value === 'grouped')
+            head.argumentPrivateGrouped = true;
+        return;
+    }
+    head.argumentPrivateGrouped = false;
+    const store = argumentStore(head), old = head.argumentBaseline, now = readArguments(spec), entry = store.get(spec.family) ?? { values: {}, filters: new Map(), mode: null };
+    const supportsSummary = spec.mode && [...spec.mode.children].some(o => o.value === 'summary');
+    const rawChanged = Object.entries(now.values).some(([k, v]) => argumentRawKey(k) && v && old?.values[k] !== v);
+    // Merely visiting a raw-only procedure must not replace a summary-statistics input
+    // mode or silently manufacture raw observations.
+    const rawActivated = entry.mode === 'summary' && !supportsSummary && now.mode === 'raw' && rawChanged;
+    const blocked = entry.mode === 'summary' && !supportsSummary && now.mode === 'raw' && !rawChanged;
+    if (!blocked)
+        entry.mode = now.mode;
+    for (const [k, v] of Object.entries(now.values)) {
+        if (blocked && argumentRawKey(k))
+            continue;
+        // If a hidden summary field became visible, its actual value is now authoritative.
+        if (!old || old.values[k] !== v || !(k in entry.values) || rawActivated && argumentRawKey(k))
+            entry.values[k] = v;
+    }
+    if (!blocked && ['raw', 'grouped', 'separate'].includes(now.mode))
+        spec.filters.forEach((f, i) => { const key = f.sourceKey(), slot = argumentFilterSlot(spec, i); if (slot >= 0 && key && key.split('::').every(Boolean))
+            entry.filters.set(slot + '|' + key, structuredClone(f.get())); });
+    if (spec.family === 'group-comparisons' && now.mode === 'separate')
+        entry.sampleCount = Object.keys(now.values).filter(k => /^var\d+$/.test(k)).length;
+    store.set(spec.family, entry);
+    head.argumentBaseline = now;
+}
+function activateArguments(head, { adopt = false } = {}) {
+    let spec = argumentControls(head);
+    if (!spec)
+        return;
+    const entry = argumentStore(head).get(spec.family);
+    if (adopt || !entry) {
+        head.argumentBaseline = null;
+        captureArguments(head);
+        return;
+    }
+    // Preserve an intentional grouped or snapshot selection unless the newly opened
+    // rank-sum form has a live raw selection to inherit from its paired family.
+    if (!spec.transferable() && (!spec.groupedRank || head.argumentPrivateGrouped))
+        return;
+    const supportsSummary = spec.mode && [...spec.mode.children].some(o => o.value === 'summary');
+    const blocked = entry.mode === 'summary' && !supportsSummary;
+    let changed = false;
+    function assign(c, v) { if (!c || v === undefined)
+        return; v = String(v); if (c.tagName === 'SELECT' && v !== '' && ![...c.children].some(o => o.value === v))
+        v = ''; if (c.value === v)
+        return; c.value = v; c.dispatchEvent(new Event('change', { bubbles: true })); c.updateHypothesisPreview?.(); changed = true; }
+    if (spec.mode) {
+        const target = spec.family === 'group-comparisons' ? entry.mode : spec.groupedRank ? 'separate' : supportsSummary ? entry.mode : 'raw';
+        if (target && [...spec.mode.children].some(o => o.value === target))
+            assign(spec.mode, target);
+    }
+    if (spec.family === 'group-comparisons' && entry.mode === 'separate' && entry.sampleCount >= 2) {
+        let buttons = () => [...head.querySelectorAll('button')], count = () => [...argumentControls(head).fields.keys()].filter(k => /^var\d+$/.test(k)).length;
+        let n = count();
+        while (n < entry.sampleCount) {
+            const add = buttons().find(b => b.textContent === 'Add sample');
+            if (!add)
+                break;
+            add.click();
+            const next = count();
+            if (next <= n)
+                break;
+            n = next;
+            changed = true;
+        }
+        while (n > entry.sampleCount) {
+            const remove = buttons().filter(b => b.textContent === 'Remove sample').at(-1);
+            if (!remove)
+                break;
+            remove.click();
+            const next = count();
+            if (next >= n)
+                break;
+            n = next;
+            changed = true;
+        }
+    }
+    spec = argumentControls(head);
+    if (spec.id === 'test.mean.one.z' && !head.argumentBaseline && entry.values.sd1 !== undefined) {
+        const known = [...head.querySelectorAll('input')].find(c => c.switchLabel === 'Known population SD (σ)');
+        if (known)
+            assign(known, '');
+    }
+    // Variable changes can rebuild success-category options and source-dependent filters.
+    // Always set variables first, then success categories, then apply matching filters.
+    for (const [k, c] of spec.fields)
+        if (/^var\d+$/.test(k) || k === 'groupResponse' || k === 'groupVariable')
+            assign(c, blocked ? '' : entry.values[k]);
+    for (const [k, c] of spec.fields) {
+        if (/^var\d+$/.test(k) || k === 'groupResponse' || k === 'groupVariable')
+            continue;
+        if (argumentRawKey(k) && blocked)
+            continue;
+        let value = entry.values[k];
+        if (value === undefined && entry.mode === 'summary' && argumentSummaryKey(k) && argumentVisible(c))
+            value = '';
+        assign(c, value);
+    }
+    for (const [i, f] of spec.filters.entries()) {
+        const key = f.sourceKey(), slot = argumentFilterSlot(spec, i);
+        if (!key || slot < 0)
+            continue;
+        const v = entry.filters.get(slot + '|' + key) ?? null;
+        if (JSON.stringify(f.get()) !== JSON.stringify(v)) {
+            f.set(structuredClone(v));
+            changed = true;
+        }
+    }
+    // Invalidate only the live result when a shared argument actually differs. Saved
+    // snapshots and method-specific fields (confidence, seed, repetitions, known SD) stay intact.
+    if (changed) {
+        const host = $('analysis');
+        if (host.firstElementChild === head)
+            host.children[1]?.replaceChildren();
+    }
+    head.argumentBaseline = readArguments(spec);
+    // Initialize any genuinely new visible arguments without treating an untouched
+    // raw-only form as a switch away from summary statistics.
+    captureArguments(head);
+}
+function currentArgumentHead() { return $('analysis').firstElementChild; }
+function switchPrimaryTest(id) { const before = currentArgumentHead(); captureArguments(before); switchPrimaryTestInternal(id); activateArguments(currentArgumentHead()); }
+function restoreRelated() { captureArguments(currentArgumentHead()); restoreRelatedInternal(); activateArguments(currentArgumentHead()); }
+function openRelated(id, snap) { const before = currentArgumentHead(), sourceSpec = argumentControls(before), family = sourceSpec?.family; captureArguments(before); openRelatedInternal(id, snap); const after = currentArgumentHead(), targetSpec = argumentControls(after); if (after !== before && targetSpec) {
+    const same = family === targetSpec.family && sourceSpec.transferable() && targetSpec.transferable();
+    after.argumentStore = same ? argumentStore(before) : new Map();
+    activateArguments(after, { adopt: !same });
+} }
+function openFeature(id) { captureArguments(currentArgumentHead()); openFeatureInternal(id); activateArguments(currentArgumentHead()); }
 function primaryInputs(head) {
     const controls = [...head.querySelectorAll('.field')].flatMap(f => { const c = ['input', 'select', 'textarea'].map(tag => f.querySelector(tag)).find(Boolean); return [c, c?.autoSeed].filter(Boolean); }).filter(c => c.switchLabel && c.switchLabel !== 'Primary test');
     const seen = new Map(), values = new Map();
@@ -11938,7 +12325,7 @@ function copyPrimaryInputs(from, head, oldId, newId) {
         }
     }
 }
-function switchPrimaryTest(id) {
+function switchPrimaryTestInternal(id) {
     const host = $('analysis'), head = host.firstElementChild, oldId = head?.dataset.primaryMethod;
     if (!oldId || oldId === id || !available(id) || test_descriptions_js_1.testDescriptions[oldId]?.family !== test_descriptions_js_1.testDescriptions[id]?.family)
         return;
@@ -11970,11 +12357,17 @@ function switchPrimaryTest(id) {
     }
     const cache = head.primaryPanes ?? new Map();
     cache.set(oldId, { nodes: [...host.childNodes], refresh: refreshAnalysis, fingerprint });
-    const prior = cache.get(id);
+    const globalCache = relatedStack.length === 0, sharedArguments = argumentFamily(oldId) && argumentFamily(oldId) === argumentFamily(id) && argumentControls(head)?.transferable(), savedPane = globalCache && sharedArguments ? toolPanes.get(canonicalTestId(id)) : null, prior = savedPane ?? cache.get(id);
     let panes;
-    if (prior && prior.nodes[0].dataset.primaryMethod === id && prior.fromFingerprint === fingerprint) {
+    if (globalCache && sharedArguments)
+        toolPanes.set(canonicalTestId(oldId), { nodes: [...host.childNodes], refresh: refreshAnalysis, scroll: host.scrollTop });
+    if (savedPane)
+        toolPanes.delete(canonicalTestId(id));
+    if (prior && (prior.nodes[0].dataset.primaryMethod === id && (sharedArguments || prior.fromFingerprint === fingerprint) || savedPane && sharedArguments)) {
         panes = prior.nodes;
         refreshAnalysis = prior.refresh;
+        if (panes[0].dataset.primaryMethod !== id)
+            (panes[0].selectMeanMethod ?? panes[0].selectAnovaMethod ?? panes[0].selectCorrelationMethod)?.(id);
     }
     else {
         const oldRefresh = refreshAnalysis;
@@ -11982,11 +12375,15 @@ function switchPrimaryTest(id) {
             refreshAnalysis = null;
             panes = relatedPanes(id);
             const snapshot = head.primarySnapshot?.();
-            if (snapshot && panes[0].receiveRelated) {
-                panes[0].receiveRelated(snapshot);
+            if (!sharedArguments) {
+                if (snapshot && panes[0].receiveRelated) {
+                    panes[0].receiveRelated(snapshot);
+                }
+                else
+                    copyPrimaryInputs(inputs, panes[0], oldId, id);
             }
             else
-                copyPrimaryInputs(inputs, panes[0], oldId, id);
+                captureMethodOptions(inputs, panes[0]);
         }
         catch (e) {
             refreshAnalysis = oldRefresh;
@@ -11995,6 +12392,8 @@ function switchPrimaryTest(id) {
         }
     }
     const next = panes[0];
+    if (head.argumentStore)
+        next.argumentStore = head.argumentStore;
     next.primaryPanes = cache;
     if (!next.querySelector('.primary-switch-note'))
         next.querySelector('.test-setup')?.append((0, dom_js_1.el)('p', { class: 'muted primary-switch-note' }, 'Compatible inputs are carried over where possible. Review the hypothesis, data selection and any newly required inputs before calculating.'));
@@ -12105,7 +12504,6 @@ else if (r.type === 'test') {
     appendDefined(p, svg, details('Sample statistics', (0, dom_js_1.table)([term('n', 'n'), term('Mean', 'mean'), term('Sample SD', 'sd'), 'Excluded'], [[r.n, fmt(r.mean), fmt(r.sd), r.excluded]]), ...snap.sources.filter(s => typeof s.filterDescription === 'string').map(s => (0, dom_js_1.el)('p', {}, `Filter: ${s.filterDescription}. ${s.originalCount} original; ${s.matchingCount} matching; ${s.filterExcluded} removed by filter (${s.filterIndeterminate} indeterminate); ${s.validCount} valid observations used.`))));
     if (config.hypothesisTests.showEffectSizes)
         appendDefined(p, details('Effect sizes', (0, dom_js_1.table)([term('Raw difference', 'raw_difference'), term('Cohen’s d', 'cohens_d')], [[fmt(r.difference), fmt(r.effect)]]), (0, dom_js_1.el)('p', {}, 'Standardized difference: ' + (0, interpretation_js_1.standardizedEffectLabel)(r.effect) + '. ' + interpretation_js_1.effectGuidelines), (0, dom_js_1.el)('p', {}, 'A raw difference has no universal magnitude cutoff; consider its units and context.')));
-    appendDefined(p, details('Confidence interval', term(`${fmt(r.confidence * 100)}% two-sided interval`, 'confidence'), (0, dom_js_1.el)('p', {}, `(${fmt(r.interval[0])}, ${fmt(r.interval[1])})`)));
     if (config.hypothesisTests.showAssumptionChecks)
         appendDefined(p, inferenceNormalitySection(r));
     if (config.hypothesisTests.showWorkedCalculations)
@@ -12113,7 +12511,8 @@ else if (r.type === 'test') {
     if (includeTestHelp)
         appendDefined(p, testAbout('test.mean.one.t'));
     appendDefined(p, details('Graph export', svgExport(svg)));
-} const compare = compareMethodsSection(snap); if (compare)
+} const codebooks = snap.sources.filter(rec => rec.categoryLabels && Object.keys(rec.categoryLabels).length); if (codebooks.length)
+    appendDefined(p, details('Category codebook', (0, dom_js_1.el)('p', {}, 'Labels describe stored category codes. Filters and calculations use the stored codes, not the labels.'), ...codebooks.map(rec => (0, dom_js_1.el)('div', {}, (0, dom_js_1.el)('h3', {}, rec.variable || rec.name), (0, dom_js_1.table)(['Stored code', 'Label'], Object.entries(rec.categoryLabels)))))); const compare = compareMethodsSection(snap); if (compare)
     appendDefined(p, compare); const related = relatedTestSection(snap); if (related)
     appendDefined(p, related); return p; }
 function renderResults() { const t = $('results'); t.replaceChildren((0, dom_js_1.panel)('Saved Results', (0, dom_js_1.el)('p', {}, 'Saved results are copies of an analysis at the time you saved it. Editing your data does not change a previously saved result.'), (0, dom_js_1.button)('Clear Saved Results', () => openFeature('results.clear')))); for (const snap of state.results) {
@@ -12583,7 +12982,7 @@ function renderVarianceTest(p, r, includeTestHelp) {
     const two = r.method === 'test.variance.two', isSD = r.parameter === 'sd';
     appendDefined(p, (0, dom_js_1.el)('p', {}, term('H₁', 'alternative'), ': ' + varianceHypothesis(r)), (0, dom_js_1.el)('div', { class: 'metrics test-metrics' }, metric(two ? 'F' : 'χ²', fmt(r.statistic), two ? 'variance_test_f' : 'variance_test_chi'), metric(two ? 'Numerator df' : 'df', fmt(r.df1), 'df'), two ? metric('Denominator df', fmt(r.df2), 'df_f2') : null, metric('p-value', probabilityText(r.p), 'p_value')));
     const svg = compactPlot((0, plots_js_2.probabilityPlot)(r.plot), 'test');
-    appendDefined(p, svg, details('Sample statistics', (0, dom_js_1.table)(['Sample', 'n', 'Sample SD', 'Sample variance', 'Excluded'], r.samples.map((v, i) => [i + 1, v.n, fmt(v.sd), fmt(v.sd ** 2), v.excluded])), (0, dom_js_1.el)('p', {}, two ? `Variance ratio (first / second): ${fmt(r.estimate)}; SD ratio: ${fmt(Math.sqrt(r.estimate))}.` : `Sample variance: ${fmt(r.estimate)}; sample SD: ${fmt(Math.sqrt(r.estimate))}.`)), details('Confidence intervals', (0, dom_js_1.el)('p', {}, `${fmt(100 * r.confidence)}% two-sided ${two ? 'population variance ratio' : 'population variance'} interval: (${r.interval.map(fmt).join(', ')}).`), (0, dom_js_1.el)('p', {}, `${fmt(100 * r.confidence)}% two-sided ${two ? 'population SD ratio' : 'population SD'} interval: (${r.sdInterval.map(fmt).join(', ')}).`)));
+    appendDefined(p, svg, details('Sample statistics', (0, dom_js_1.table)(['Sample', 'n', 'Sample SD', 'Sample variance', 'Excluded'], r.samples.map((v, i) => [i + 1, v.n, fmt(v.sd), fmt(v.sd ** 2), v.excluded])), (0, dom_js_1.el)('p', {}, two ? `Variance ratio (first / second): ${fmt(r.estimate)}; SD ratio: ${fmt(Math.sqrt(r.estimate))}.` : `Sample variance: ${fmt(r.estimate)}; sample SD: ${fmt(Math.sqrt(r.estimate))}.`)));
     if (config.hypothesisTests.showEffectSizes)
         appendDefined(p, details('Effect sizes', (0, dom_js_1.el)('p', {}, `Sample variance / ${two ? 'second sample variance' : 'hypothesized variance'}: ${fmt(two ? r.estimate : r.estimate / (isSD ? r.reference ** 2 : r.reference))}.`), (0, dom_js_1.el)('p', {}, `Corresponding SD ratio: ${fmt(Math.sqrt(two ? r.estimate : r.estimate / (isSD ? r.reference ** 2 : r.reference)))}. A ratio of 1 indicates equal spread; ratios above or below 1 indicate more or less spread. Practical importance depends on context; there is no universal small/medium/large cutoff.`)));
     if (config.hypothesisTests.showAssumptionChecks)
@@ -12651,7 +13050,7 @@ function anovaForm(initialMethod) {
     const filter = analysisFilter(() => { if (mode.value !== 'grouped')
         return null; try {
         const { d, c } = resolve(response.value);
-        return { d, columnId: c.id, key: response.value + '::' + group.value };
+        return { d, columnId: c.id, key: response.value + '::' + group.value, groupId: group.value.split('|')[1] || null, groupLimit: 100 };
     }
     catch {
         return null;
@@ -12659,7 +13058,7 @@ function anovaForm(initialMethod) {
     const grouped = (0, dom_js_1.el)('div', {}, (0, dom_js_1.el)('p', { class: 'muted' }, 'Select a quantitative response and categorical grouping variable from the same Observation table. Each row is one independent observation.'), field('Response variable', response), field('Grouping variable', group), rankTwo ? (0, dom_js_1.el)('p', { class: 'muted' }, 'Population 1 and population 2 follow the order in which their group labels first occur in the retained data. See the group labels in the results. For explicit ordering, use Separate samples.') : null, filter.element);
     function addSample() { if (samples.length >= (rankTwo ? 2 : 100))
         return; let i = 1; while (samples.some(s => s.name.value === `Sample ${i}`))
-        i++; const name = (0, dom_js_1.el)('input', { value: `Sample ${i}`, oninput: invalidate }), choice = (0, dom_js_1.select)(scale()), f = analysisFilter(() => { if (mode.value !== 'separate')
+        i++; const name = (0, dom_js_1.el)('input', { value: `Sample ${i}`, oninput: invalidate }), choice = (0, dom_js_1.select)(rankTwo ? [['', 'Select a variable'], ...scale()] : scale()), f = analysisFilter(() => { if (mode.value !== 'separate')
         return null; try {
         const { d, c } = resolve(choice.value);
         return { d, columnId: c.id, key: choice.value };
@@ -12695,19 +13094,12 @@ function anovaForm(initialMethod) {
                 const a = resolve(response.value), b = resolve(group.value);
                 if (a.d !== b.d || a.c === b.c || a.d.kind !== 'rectangular' || a.c.level !== 'scale')
                     throw Error('Choose distinct response and grouping variables from the same Observation table.');
-                const f = filter.get(), selected = (0, filters_js_1.selectRows)(a.d, [f], { columnId: a.c.id }), map = new Map();
-                for (const i of selected.indices) {
-                    const v = (0, model_js_1.numeric)(a.c.values[i]), label = String(b.c.values[i] ?? '').trim();
-                    if (v === null || !label) {
-                        excluded++;
-                        continue;
-                    }
-                    if (!map.has(label))
-                        map.set(label, []);
-                    map.get(label).push(v);
-                }
-                data = [...map].map(([label, values]) => ({ label, values }));
-                src = [record(a.d, a.c, f, selected), source(b.d, b.c)];
+                const f = filter.get(), selected = (0, filters_js_1.groupedInferenceSamples)(a.d, a.c.id, b.c.id, f);
+                data = selected.groups;
+                excluded = selected.excluded;
+                src = [record(a.d, a.c, f, selected.selection), source(b.d, b.c)];
+                if (f)
+                    src[0].validCount = selected.selection.included - excluded;
             }
             else {
                 const selected = samples.map(s => { const { d, c } = resolve(s.choice.value), f = s.f.get(), sample = (0, filters_js_1.selectSample)(d, c.id, [f]); return { d, c, f, sample, label: s.name.value.trim() }; });
@@ -12780,15 +13172,7 @@ function anovaForm(initialMethod) {
             try {
                 const a = resolve(keys[0]), b = resolve(keys[1]);
                 if (a.d === b.d && a.d.kind === 'rectangular' && a.c !== b.c && a.c.level === 'scale') {
-                    const selected = (0, filters_js_1.selectRows)(a.d, [snap.sources[0].filter ?? null], { columnId: a.c.id }), map = new Map();
-                    for (const i of selected.indices) {
-                        const v = (0, model_js_1.numeric)(a.c.values[i]), l = String(b.c.values[i] ?? '').trim();
-                        if (v === null || !l)
-                            continue;
-                        if (!map.has(l))
-                            map.set(l, []);
-                        map.get(l).push(v);
-                    }
+                    const selected = (0, filters_js_1.groupedInferenceSamples)(a.d, a.c.id, b.c.id, snap.sources[0].filter ?? null), map = new Map(selected.groups.map(g => [g.label, g.values]));
                     if (map.size === groups.length && groups.every(g => sameValues(g.values, map.get(g.label)))) {
                         mode.value = 'grouped';
                         response.value = keys[0];
@@ -12813,13 +13197,22 @@ function anovaForm(initialMethod) {
 }
 const correlationAlternatives = { different: ['≠', 'There is linear correlation between the variables.'], less: ['<', 'There is negative linear correlation between the variables.'], greater: ['>', 'There is positive linear correlation between the variables.'] };
 const rankCorrelationAlternatives = { different: 'The variables tend to increase or decrease together.', less: 'Larger values of one variable tend to go with smaller values of the other.', greater: 'Larger values of one variable tend to go with larger values of the other.' };
+// All graphs controlled by one set of checkboxes retain their original points and axes.
+function scatterLineControls(options, host) { const controls = (0, dom_js_1.el)('div', { class: 'toolbar scatter-line-controls' }); for (const [key, label, helpKey] of [['fit', 'Show least-squares regression line', 'regression_line'], ['identity', 'Show line of equality (y = x)', 'line_of_equality']]) {
+    const input = (0, dom_js_1.el)('input', { type: 'checkbox', checked: !!options[key], 'data-scatter-choice': key, 'aria-label': label });
+    input.onchange = () => { options[key] = input.checked; for (const svg of host.querySelectorAll('svg[data-scatter-lines]'))
+        svg.setScatterLines?.(options); for (const other of host.querySelectorAll('[data-scatter-choice]'))
+        other.checked = !!options[other.getAttribute('data-scatter-choice')]; };
+    controls.append((0, dom_js_1.el)('label', {}, input, ' ' + label + ' ', help(helpKey, label)));
+} return controls; }
+const correlationScatterOptions = { fit: true, identity: false };
+function correlationScatter(p, body, sample, settings) { const plot = (0, plots_js_1.standalonePlot)((0, graphs_js_1.graphModel)({ kind: 'scatter', samples: [sample], settings: { ...settings, ...correlationScatterOptions } })); body.append(scatterLineControls(correlationScatterOptions, p), plot, details('Graph export', svgExport(plot))); }
 function renderRankCorrelation(p, r, includeTestHelp) { const symbol = rank_correlation_js_1.rankCorrelationMethods[r.method].symbol, method = r.method.endsWith('spearman') ? 'Spearman' : 'Kendall'; appendDefined(p, (0, dom_js_1.el)('p', {}, term('H₁', 'alternative'), ': ' + rankCorrelationAlternatives[r.alternative]), (0, dom_js_1.el)('div', { class: 'metrics test-metrics' }, metric(symbol, fmt(r.r)), metric('p-value', probabilityText(r.p), 'p_value'))); const calculation = r.calculation === 'exact' ? `Exact calculation using all ${r.permutations} rearrangements of the second variable, keeping all ties.` : r.calculation === 'exact-extreme' ? 'Exact probability of perfect rank agreement or disagreement; the full reference distribution is not enumerated.' : r.calculation === 't-approximation' ? 't-distribution approximation.' : 'Normal approximation with a correction for ties.'; appendDefined(p, (0, dom_js_1.el)('p', { class: 'muted' }, calculation)); const svg = r.rows ? compactPlot((0, plots_js_2.customDiscretePlot)({ rows: r.rows, selected: r.rows.map(x => x.selected) }, { xLabel: method + ' correlation', autoScale: true }), 'test') : r.plot ? compactPlot((0, plots_js_2.probabilityPlot)(r.plot), 'test') : null; if (svg)
     appendDefined(p, svg); if (r.warnings.length)
     appendDefined(p, warning(r.warnings.join(' '))); appendDefined(p, details('Sample statistics', (0, dom_js_1.table)(['Complete pairs', 'Excluded incomplete pairs', 'Pairs tied on x', 'Pairs tied on y'], [[r.n, r.excluded, r.tiedXPairs, r.tiedYPairs]]), (0, dom_js_1.el)('p', {}, `${method} rank correlation = ${fmt(r.r)}.`)), details('Calculation details', (0, dom_js_1.el)('p', {}, method === 'Spearman' ? 'Calculate the Pearson correlation of the ranks of both variables, using average ranks for ties.' : 'Count pairs that agree or disagree in order. Divide their difference by a quantity that accounts for tied pairs on both variables.'), (0, dom_js_1.el)('p', {}, calculation), r.referenceStatistic === null ? null : (0, dom_js_1.el)('p', {}, `${r.df === null ? 'z' : 't'} = ${fmt(r.referenceStatistic)}${r.df === null ? '' : '; df = ' + r.df}.`)), details('Interpreting the result', (0, dom_js_1.el)('p', {}, 'A small p-value provides evidence of the indicated increasing or decreasing relationship under the test conditions. It does not establish a linear relationship or causation. A large p-value does not establish independence.'))); const body = (0, dom_js_1.el)('div'), sec = details('Scatterplot', body); let built = false; sec.addEventListener('toggle', () => { if (!sec.open || built)
     return; built = true; try {
     const sample = { label: 'Complete pairs', values: r.points.map(v => v[1]), xValues: r.points.map(v => v[0]), positions: r.points.map((_, i) => i + 1), excluded: r.excluded, firstLabel: r.xLabel, secondLabel: r.yLabel };
-    const plot = (0, plots_js_1.standalonePlot)((0, graphs_js_1.graphModel)({ kind: 'scatter', samples: [sample], settings: { title: '', xLabel: r.xLabel, yLabel: r.yLabel, fit: false, connect: false, qqLine: true, residualAxis: 'fitted', timeMode: 'sequence' } }));
-    body.append(plot, details('Graph export', svgExport(plot)));
+    correlationScatter(p, body, sample, { title: '', xLabel: r.xLabel, yLabel: r.yLabel, connect: false, qqLine: true, residualAxis: 'fitted', timeMode: 'sequence' });
 }
 catch (e) {
     body.append(warning(e.message));
@@ -12830,8 +13223,7 @@ function renderPermutationCorrelation(p, r, includeTestHelp) { const def = corre
     appendDefined(p, details('Mathematical calculations', (0, dom_js_1.el)('p', {}, `(${r.extreme} + 1) / (${r.repetitions} + 1) = ${probabilityText(r.p)}. The second variable is shuffled without replacement; the two-sided tail uses absolute coefficient magnitudes.`))); const body = (0, dom_js_1.el)('div'), sec = details('Scatterplot', body); let built = false; sec.addEventListener('toggle', () => { if (!sec.open || built)
     return; built = true; try {
     const sample = { label: 'Complete pairs', values: r.points.map(v => v[1]), xValues: r.points.map(v => v[0]), positions: r.points.map((_, i) => i + 1), excluded: r.excluded, firstLabel: r.xLabel, secondLabel: r.yLabel };
-    const plot = (0, plots_js_1.standalonePlot)((0, graphs_js_1.graphModel)({ kind: 'scatter', samples: [sample], settings: { title: '', xLabel: r.xLabel, yLabel: r.yLabel, fit: false, connect: false, qqLine: true, residualAxis: 'fitted', timeMode: 'sequence' } }));
-    body.append(plot, details('Graph export', svgExport(plot)));
+    correlationScatter(p, body, sample, { title: '', xLabel: r.xLabel, yLabel: r.yLabel, connect: false, qqLine: true, residualAxis: 'fitted', timeMode: 'sequence' });
 }
 catch (e) {
     body.append(warning(e.message));
@@ -12846,7 +13238,7 @@ function renderCorrelationTest(p, r, snap, includeTestHelp) {
         renderRankCorrelation(p, r, includeTestHelp);
         return;
     }
-    const legacySlope = r.method === 'test.regression.slope', [op, verbal] = correlationAlternatives[r.alternative], level = fmt(100 * r.confidence) + '%';
+    const legacySlope = r.method === 'test.regression.slope', [op, verbal] = correlationAlternatives[r.alternative];
     appendDefined(p, (0, dom_js_1.el)('p', {}, term('H₁', 'alternative'), ': ' + (legacySlope ? symbolicHypothesis('β₁', r.alternative, '0') : verbal)), (0, dom_js_1.el)('div', { class: 'metrics test-metrics' }, metric('t', fmt(r.statistic), 't'), metric('r', fmt(r.r), 'pearson'), metric('df', r.df, 'df'), metric('p-value', probabilityText(r.p), 'p_value')));
     const svg = compactPlot((0, plots_js_2.probabilityPlot)(r.plot), 'test');
     appendDefined(p, svg);
@@ -12854,7 +13246,6 @@ function renderCorrelationTest(p, r, snap, includeTestHelp) {
     appendDefined(p, details('Sample statistics', xs ? (0, dom_js_1.table)(['Statistic', 'x: ' + r.xLabel, 'y: ' + r.yLabel], [['Sample size', xs.n, ys.n], ['Mean', fmt(xs.mean), fmt(ys.mean)], ['Standard deviation', fmt(xs.sd), fmt(ys.sd)]]) : null, (0, dom_js_1.table)(['Complete pairs', 'Excluded incomplete pairs', term('Pearson r', 'pearson'), term('R²', 'r_squared')], [[r.n, r.excluded, fmt(r.r), fmt(r.r2)]])));
     if (config.hypothesisTests.showEffectSizes)
         appendDefined(p, details('Effect sizes', (0, dom_js_1.el)('p', {}, `Pearson r = ${fmt(r.r)} (${(0, interpretation_js_1.associationLabel)(r.r, 'pearson').toLowerCase()} by the conventional absolute-value benchmarks 0.1, 0.3 and 0.5). Sign indicates direction, not magnitude. These are not significance thresholds.`), (0, dom_js_1.el)('p', {}, `R² = ${fmt(r.r2)}; in a simple least-squares fit with an intercept, ${fmt(100 * r.r2)}% of the sample variation in the response is accounted for by the fitted line.`)));
-    appendDefined(p, details('Confidence intervals', r.correlationInterval ? (0, dom_js_1.el)('p', {}, `${level} approximate two-sided Fisher z interval for ρ: (${r.correlationInterval.map(fmt).join(', ')})`) : (0, dom_js_1.el)('p', {}, 'The Fisher z interval requires more than three complete pairs.')));
     if (r.points) {
         const predict = number(''), prediction = (0, dom_js_1.el)('p', { role: 'status' }), calculate = () => { try {
             const v = (0, numerical_js_1.expression)(predict.value);
@@ -12868,13 +13259,12 @@ function renderCorrelationTest(p, r, snap, includeTestHelp) {
         catch (e) {
             prediction.textContent = e.message;
         } };
-        const graphBody = (0, dom_js_1.el)('div'), sec = details('Regression equation', (0, dom_js_1.el)('p', {}, `x (predictor): ${r.xLabel}; y (response): ${r.yLabel}`), (0, math_format_js_3.regressionEquation)(r.intercept, r.slope, fmt), (0, dom_js_1.el)('p', {}, `A one-unit increase in x is associated with an estimated change of ${fmt(r.slope)} units in the mean response y. The intercept is the fitted response at x = 0; interpret it only when that value is meaningful.`), (0, dom_js_1.table)([term('Slope', 'regression_slope'), term('Intercept', 'regression_intercept'), term('Slope SE', 'slope_se'), term('R²', 'r_squared')], [[fmt(r.slope), fmt(r.intercept), fmt(r.se), fmt(r.r2)]]), (0, dom_js_1.el)('p', {}, `${level} two-sided interval for β₁: (${r.slopeInterval.map(fmt).join(', ')})`), (0, dom_js_1.el)('p', {}, 'A fitted line is available regardless of the p-value. Assess linearity, unusual observations, residual variation and the intended prediction range before using it. Statistical significance alone does not establish model suitability.'), graphBody, details('Predict a response', field('Predictor value (x)', predict), (0, dom_js_1.button)('Predict', calculate), prediction));
+        const graphBody = (0, dom_js_1.el)('div'), sec = details('Regression equation', (0, dom_js_1.el)('p', {}, `x (predictor): ${r.xLabel}; y (response): ${r.yLabel}`), (0, math_format_js_3.regressionEquation)(r.intercept, r.slope, fmt), (0, dom_js_1.el)('p', {}, `A one-unit increase in x is associated with an estimated change of ${fmt(r.slope)} units in the mean response y. The intercept is the fitted response at x = 0; interpret it only when that value is meaningful.`), (0, dom_js_1.table)([term('Slope', 'regression_slope'), term('Intercept', 'regression_intercept'), term('Slope SE', 'slope_se'), term('R²', 'r_squared')], [[fmt(r.slope), fmt(r.intercept), fmt(r.se), fmt(r.r2)]]), (0, dom_js_1.el)('p', {}, 'A fitted line is available regardless of the p-value. Assess linearity, unusual observations, residual variation and the intended prediction range before using it. Statistical significance alone does not establish model suitability.'), graphBody, details('Predict a response', field('Predictor value (x)', predict), (0, dom_js_1.button)('Predict', calculate), prediction));
         let built = false;
         sec.addEventListener('toggle', () => { if (!sec.open || built)
             return; built = true; try {
             const sample = { label: 'Complete pairs', values: r.points.map(v => v[1]), xValues: r.points.map(v => v[0]), positions: r.points.map((_, i) => i + 1), excluded: r.excluded, firstLabel: r.xLabel, secondLabel: r.yLabel };
-            const plot = (0, plots_js_1.standalonePlot)((0, graphs_js_1.graphModel)({ kind: 'scatter', samples: [sample], settings: { title: '', xLabel: 'x: ' + r.xLabel, yLabel: 'y: ' + r.yLabel, fit: true, connect: false, qqLine: true, residualAxis: 'fitted', timeMode: 'sequence' } }));
-            graphBody.append(plot, details('Graph export', svgExport(plot)));
+            correlationScatter(p, graphBody, sample, { title: '', xLabel: 'x: ' + r.xLabel, yLabel: 'y: ' + r.yLabel, connect: false, qqLine: true, residualAxis: 'fitted', timeMode: 'sequence' });
         }
         catch (e) {
             graphBody.append(warning('Scatterplot unavailable: ' + e.message));
@@ -12893,6 +13283,10 @@ function renderCorrelationTest(p, r, snap, includeTestHelp) {
             const settings = { title: '', xLabel: 'x: ' + r.xLabel, yLabel: 'y: ' + r.yLabel, fit: true, connect: false, qqLine: true, residualAxis: 'fitted', timeMode: 'sequence' };
             body.append((0, dom_js_1.el)('p', {}, 'Inspect the scatterplot for curvature and unusual observations. The residual plot should show no systematic pattern or change in spread. A normal Q–Q plot of residuals helps assess the normal-error condition for regression. These plots do not establish random sampling or independence.'));
             for (const [kind, xLabel, yLabel] of [['scatter', 'x: ' + r.xLabel, 'y: ' + r.yLabel], ['residual', 'Predicted y: ' + r.yLabel, 'Residual']]) {
+                if (kind === 'scatter') {
+                    correlationScatter(p, body, sample, { ...settings, xLabel, yLabel });
+                    continue;
+                }
                 const plot = (0, plots_js_1.standalonePlot)((0, graphs_js_1.graphModel)({ kind, samples: [sample], settings: { ...settings, xLabel, yLabel } }));
                 body.append(plot, details('Graph export', svgExport(plot)));
             }
@@ -12941,7 +13335,7 @@ function correlationForm(requested = 'test.correlation.pearson') {
     else
         filter.refresh(); };
     function run() { invalidate(); try {
-        const input = { alternative: alt.value, confidence: config.confidenceLevel > 0 && config.confidenceLevel < 1 ? config.confidenceLevel : .95 }, src = [];
+        const input = { alternative: alt.value }, src = [];
         const a = resolve(x.value), b = resolve(y.value);
         if (a.d !== b.d || a.d.kind !== 'rectangular' || a.c === b.c || a.c.level !== 'scale' || b.c.level !== 'scale')
             throw Error('Choose distinct quantitative variables from the same Observation table.');
@@ -13004,7 +13398,6 @@ function renderMeanTest(p, r, snap, includeTestHelp) {
     appendDefined(p, svg, details('Sample statistics', (0, dom_js_1.table)(['Sample', term('n', 'n'), term('Mean', 'mean'), term('Sample SD', 'sd'), 'Excluded'], r.samples.map((v, i) => [def.kind === 'paired' ? 'Paired differences' : `Sample ${i + 1}`, v.n, fmt(v.mean), v.sd === null ? 'Not supplied' : fmt(v.sd), v.excluded])), r.knownSD === null ? null : (0, dom_js_1.el)('p', {}, `Known population SD: ${fmt(r.knownSD)}`), r.pooledSD === null ? null : (0, dom_js_1.el)('p', {}, `Pooled sample SD: ${fmt(r.pooledSD)}`), ...snap.sources.filter(s => s.filterDescription).map(s => (0, dom_js_1.el)('p', {}, `Filter: ${s.filterDescription}. ${s.originalCount} original; ${s.matchingCount} matching; ${s.validCount} valid observations used.`))));
     if (config.hypothesisTests.showEffectSizes)
         appendDefined(p, details('Effect sizes', (0, dom_js_1.table)([term('Raw difference', def.kind === 'two' ? 'raw_difference_two' : def.kind === 'paired' ? 'raw_difference_paired' : 'raw_difference'), term(def.kind === 'two' ? 'Standardized difference' : def.stat === 'z' ? 'Difference / population SD' : 'Cohen’s dz', def.kind === 'two' ? (r.method.endsWith('.pooled') ? 'pooled_effect' : 'welch_effect') : def.stat === 'z' ? 'known_sd_effect' : 'paired_effect')], [[fmt(r.difference), r.effect === null ? 'Undefined' : fmt(r.effect)]]), (0, dom_js_1.el)('p', {}, def.kind === 'two' ? (r.method.endsWith('.pooled') ? 'The difference of sample means divided by the pooled sample SD.' : 'The difference of sample means divided by the square root of the average of the two sample variances (unweighted).') : def.kind === 'paired' ? 'The mean paired difference divided by the SD of the paired differences.' : 'The difference between the sample mean and the hypothesized mean divided by the known population SD.'), (0, dom_js_1.el)('p', {}, 'Standardized difference: ' + (0, interpretation_js_1.standardizedEffectLabel)(r.effect) + '. ' + interpretation_js_1.effectGuidelines), (0, dom_js_1.el)('p', {}, 'A raw difference has no universal magnitude cutoff; consider its units and context.')));
-    appendDefined(p, details('Confidence interval', (0, dom_js_1.el)('p', {}, `${fmt(r.confidence * 100)}% two-sided interval for ${symbol}: (${fmt(r.interval[0])}, ${fmt(r.interval[1])})`)));
     if (config.hypothesisTests.showAssumptionChecks) {
         appendDefined(p, inferenceNormalitySection(r));
         if (def.kind === 'two')
@@ -13034,13 +13427,12 @@ function proportionTestForm(method) {
         function update() { revision = selectionRevision(v.value); raw.hidden = mode.value !== 'raw'; direct.hidden = mode.value === 'raw' || paired; const old = success.value; let levels = []; try {
             levels = [...new Set(resolve(v.value).c.values.filter(x => String(x).trim() !== ''))];
         }
-        catch { } success.replaceChildren(...levels.map(x => (0, dom_js_1.el)('option', { value: x }, x))); if (levels.includes(old))
+        catch { } success.replaceChildren(...levels.map(x => (0, dom_js_1.el)('option', { value: x }, (0, model_js_1.categoryDisplay)(resolve(v.value).c, x)))); if (levels.includes(old))
             success.value = old; filter.refresh(); invalidate(); }
         v.onchange = () => { update(); if (paired && i === 2)
             a.filter.refresh(); };
         success.onchange = invalidate;
-        function refresh() { const old = v.value, opts = options(); v.replaceChildren(...opts.map(([k, l]) => (0, dom_js_1.el)('option', { value: k }, l))); if (opts.some(([k]) => k === old))
-            v.value = old; if (mode.value === 'raw' && selectionRevision(v.value) !== revision)
+        function refresh() { const old = v.value, opts = options(); v.replaceChildren(...opts.map(([k, l]) => (0, dom_js_1.el)('option', { value: k }, l))); v.value = opts.some(([k]) => k === old) ? old : ''; if (mode.value === 'raw' && selectionRevision(v.value) !== revision)
             update(); }
         function selected() { const { d, c } = resolve(v.value); if (![...(success.options ?? success.children)].some(o => o.value === success.value))
             throw Error('Select a success category.'); return { d, c, success: success.value }; }
@@ -13150,8 +13542,7 @@ function testForm(initialTest = 'test.mean.one.t') {
     mode.onchange = toggle;
     v.onchange = toggle;
     toggle();
-    refreshAnalysis = () => { const selected = v.value; v.replaceChildren(...variableOptions(true).map(([key, label]) => (0, dom_js_1.el)('option', { value: key }, label))); if (variableOptions(true).some(([key]) => key === selected))
-        v.value = selected; if (mode.value === 'raw' && selectionRevision(v.value) !== selectedRevision)
+    refreshAnalysis = () => { const selected = v.value; v.replaceChildren(...variableOptions(true).map(([key, label]) => (0, dom_js_1.el)('option', { value: key }, label))); v.value = variableOptions(true).some(([key]) => key === selected) ? selected : ''; if (mode.value === 'raw' && selectionRevision(v.value) !== selectedRevision)
         toggle(); };
     const form = (0, dom_js_1.el)('form', { oninput: invalidate, onchange: invalidate, onsubmit: e => { e.preventDefault(); invalidate(); try {
             let s, src = [];
@@ -13175,7 +13566,7 @@ function testForm(initialTest = 'test.mean.one.t') {
             }
             else
                 s = { n: (0, numerical_js_1.expression)(n.value), mean: (0, numerical_js_1.expression)(m.value), sd: isZ() ? null : (0, numerical_js_1.expression)(sd.value) };
-            const options = { reference: (0, numerical_js_1.expression)(ref.value), alternative: alt.value, confidence: config.confidenceLevel > 0 && config.confidenceLevel < 1 ? config.confidenceLevel : .95 };
+            const options = { reference: (0, numerical_js_1.expression)(ref.value), alternative: alt.value };
             const r = isZ() ? (0, mean_tests_js_1.meanTest)(testMethod, { first: s, ...options, knownSD: (0, numerical_js_1.expression)(knownSD.value) }) : (0, engine_js_1.oneMean)({ ...s, ...options });
             r.normalityAssessment = (0, inference_normality_js_1.inferenceNormality)(mode.value === 'raw' ? [s.nums] : null, ['Sample'], [s.excluded]);
             const result = resultView({ result: r, sources: src }, false);
@@ -13204,8 +13595,10 @@ function testForm(initialTest = 'test.mean.one.t') {
     } if (isZ())
         knownSD.value = ''; return r.type === 'signTest' ? 'Compatible selections copied if available; review the mean hypothesis (not the median).' : isZ() ? 'Mean hypothesis and compatible inputs copied. Enter the independently known population SD.' : 'Mean hypothesis and compatible inputs copied. Review before calculating.'; };
     head.selectMeanMethod = id => { if (id === testMethod)
-        return; testMethod = id; head.dataset.primaryMethod = id; methodSelect.value = id; if (isZ())
-        head.knownSDVisited = true; sampleSDField.hidden = isZ(); knownField.hidden = !isZ(); head.querySelector('h2').replaceChildren(title()); intro.replaceChildren((0, dom_js_1.el)('p', { class: 'test-intro' }, test_descriptions_js_1.testDescriptions[id].summary), testSetup(id)); invalidate(); updateMenuMarks(); };
+        return; testMethod = id; head.dataset.primaryMethod = id; methodSelect.value = id; if (isZ() && !head.knownSDVisited) {
+        knownSD.value = '';
+        head.knownSDVisited = true;
+    } sampleSDField.hidden = isZ(); knownField.hidden = !isZ(); head.querySelector('h2').replaceChildren(title()); intro.replaceChildren((0, dom_js_1.el)('p', { class: 'test-intro' }, test_descriptions_js_1.testDescriptions[id].summary), testSetup(id)); invalidate(); updateMenuMarks(); };
     methodSelect.onchange = () => head.selectMeanMethod(methodSelect.value);
     return [head, out];
 }
@@ -13303,7 +13696,7 @@ function intervalForm(method = 'mean.one.t', initialTest = null) {
     let testMethod = initialTest;
     const isTest = !!initialTest, varianceTestMode = !!variance_tests_js_1.varianceMethods[testMethod];
     const def = intervals_js_1.intervalDefinitions[method], prop = method.startsWith('proportion'), two = method === 'mean.two.welch' || method === 'proportion.two' || testMethod === 'test.variance.two', paired = method === 'mean.paired', variance = method === 'variance.one';
-    const mode = (0, dom_js_1.select)(paired ? [['raw', 'Raw data variable']] : [['summary', 'Summary statistics'], ['raw', 'Raw data variable']]), confidence = number(config.confidenceLevel || .95), out = (0, dom_js_1.el)('div'), reference = number(50), knownSD = number(4), alt = (0, dom_js_1.select)([['different', '≠'], ['less', '<'], ['greater', '>']]);
+    const mode = (0, dom_js_1.select)(paired ? [['raw', 'Raw data variable']] : [['summary', 'Summary statistics'], ['raw', 'Raw data variable']]), confidence = isTest ? null : number(config.confidenceLevel || .95), out = (0, dom_js_1.el)('div'), reference = number(50), knownSD = number(4), alt = (0, dom_js_1.select)([['different', '≠'], ['less', '<'], ['greater', '>']]);
     if (varianceTestMode)
         reference.value = '16';
     const varianceParameter = (0, dom_js_1.select)([['variance', 'Variance (σ²)'], ['sd', 'Standard deviation (σ)']]);
@@ -13332,15 +13725,14 @@ function intervalForm(method = 'mean.one.t', initialTest = null) {
             return; const old = success.value; let values = []; try {
             values = [...new Set(resolve(v.value).c.values.filter(x => String(x).trim() !== ''))];
         }
-        catch { } success.replaceChildren(...values.map(x => (0, dom_js_1.el)('option', { value: x }, x))); if (values.includes(old))
+        catch { } success.replaceChildren(...values.map(x => (0, dom_js_1.el)('option', { value: x }, (0, model_js_1.categoryDisplay)(resolve(v.value).c, x)))); if (values.includes(old))
             success.value = old; }
         let selectedRevision;
         function toggle() { selectedRevision = selectionRevision(v.value); if (summaryFields)
             summaryFields.hidden = mode.value === 'raw'; raw.hidden = mode.value !== 'raw'; successField.hidden = !prop || mode.value !== 'raw'; refreshSuccess(); filter.refresh(); invalidate(); }
         v.onchange = () => { toggle(); if (paired && i === 2)
             a.filter.refresh(); };
-        function refresh() { const old = v.value; const opts = options(); v.replaceChildren(...opts.map(([key, label]) => (0, dom_js_1.el)('option', { value: key }, label))); if (opts.some(([key]) => key === old))
-            v.value = old; if (mode.value === 'raw' && selectionRevision(v.value) !== selectedRevision)
+        function refresh() { const old = v.value; const opts = options(); v.replaceChildren(...opts.map(([key, label]) => (0, dom_js_1.el)('option', { value: key }, label))); v.value = opts.some(([key]) => key === old) ? old : ''; if (mode.value === 'raw' && selectionRevision(v.value) !== selectedRevision)
             toggle(); }
         function direct() { return prop ? { n: (0, numerical_js_1.expression)(n.value), successes: (0, numerical_js_1.expression)(count.value) } : { n: (0, numerical_js_1.expression)(n.value), ...(variance ? {} : { mean: (0, numerical_js_1.expression)(m.value) }), sd: (0, numerical_js_1.expression)(sd.value) }; }
         function rawData() {
@@ -13437,7 +13829,7 @@ function intervalForm(method = 'mean.one.t', initialTest = null) {
                     src.push(bb.record);
                 }
             }
-            const r = varianceTestMode ? (0, variance_tests_js_1.varianceTest)(testMethod, { first, second, alternative: alt.value, parameter: varianceParameter.value, reference: two ? 1 : (0, numerical_js_1.expression)(reference.value), confidence: (0, numerical_js_1.expression)(confidence.value) }) : isTest ? (0, mean_tests_js_1.meanTest)(testMethod, { first, second, alternative: alt.value, reference: two || paired ? 0 : (0, numerical_js_1.expression)(reference.value), knownSD: (0, numerical_js_1.expression)(knownSD.value), confidence: (0, numerical_js_1.expression)(confidence.value) }) : (0, intervals_js_1.calculateInterval)(method, { first, second, confidence: (0, numerical_js_1.expression)(confidence.value) });
+            const r = varianceTestMode ? (0, variance_tests_js_1.varianceTest)(testMethod, { first, second, alternative: alt.value, parameter: varianceParameter.value, reference: two ? 1 : (0, numerical_js_1.expression)(reference.value) }) : isTest ? (0, mean_tests_js_1.meanTest)(testMethod, { first, second, alternative: alt.value, reference: two || paired ? 0 : (0, numerical_js_1.expression)(reference.value), knownSD: (0, numerical_js_1.expression)(knownSD.value) }) : (0, intervals_js_1.calculateInterval)(method, { first, second, confidence: (0, numerical_js_1.expression)(confidence.value) });
             if (!prop)
                 r.normalityAssessment = (0, inference_normality_js_1.inferenceNormality)(groups, paired ? ['Paired differences (first − second)'] : two ? ['Sample 1', 'Sample 2'] : ['Sample'], [first.excluded ?? 0, second?.excluded ?? 0]);
             const result = resultView({ result: r, sources: src, comparisonInput: comparison }, !isTest);
@@ -13483,9 +13875,12 @@ function intervalForm(method = 'mean.one.t', initialTest = null) {
         varianceAlt();
         varianceParameter.onchange = varianceAlt;
     }
-    const form = (0, dom_js_1.el)('form', { oninput: invalidate, onchange: invalidate, onsubmit: e => { e.preventDefault(); run(); } }, paired ? null : field('Input mode', mode), paired ? (0, dom_js_1.el)('p', { class: 'muted' }, 'Differences are first minus second. Select two columns from the same observation table; only complete pairs are used.' + (isTest ? ' If you have summary statistics for the differences, use the one-sample t-test.' : ' If you have summary statistics for the differences, use the one-mean t interval.')) : null, a.element, two || paired ? b.element : null, (0, dom_js_1.el)('div', { class: 'form-grid' }, varianceTestMode ? field('Parameter', varianceParameter, 'variance_test_parameter') : null, varianceTestMode && !two ? field('Hypothesized value', reference, 'reference') : isTest && !two && !paired ? field('Hypothesized mean (μ₀)', reference, 'reference') : null, isTest && testMethod.endsWith('.z') ? field('Known population SD (σ)', knownSD, 'sd') : null, isTest ? field('H₁', alt, 'alternative') : null, field('Confidence level', confidence, 'confidence')), (0, dom_js_1.el)('button', { type: 'submit', class: 'primary' }, 'Calculate'));
-    if (!isTest)
-        return [(0, dom_js_1.panel)(term(def.title, method === 'mean.one.t' ? 'mean_interval' : 'interval_' + method), form), out];
+    const form = (0, dom_js_1.el)('form', { oninput: invalidate, onchange: invalidate, onsubmit: e => { e.preventDefault(); run(); } }, paired ? null : field('Input mode', mode), paired ? (0, dom_js_1.el)('p', { class: 'muted' }, 'Differences are first minus second. Select two columns from the same observation table; only complete pairs are used.' + (isTest ? ' If you have summary statistics for the differences, use the one-sample t-test.' : ' If you have summary statistics for the differences, use the one-mean t interval.')) : null, a.element, two || paired ? b.element : null, (0, dom_js_1.el)('div', { class: 'form-grid' }, varianceTestMode ? field('Parameter', varianceParameter, 'variance_test_parameter') : null, varianceTestMode && !two ? field('Hypothesized value', reference, 'reference') : isTest && !two && !paired ? field('Hypothesized mean (μ₀)', reference, 'reference') : null, isTest && testMethod.endsWith('.z') ? field('Known population SD (σ)', knownSD, 'sd') : null, isTest ? field('H₁', alt, 'alternative') : null, isTest ? null : field('Confidence level', confidence, 'confidence')), (0, dom_js_1.el)('button', { type: 'submit', class: 'primary' }, 'Calculate'));
+    if (!isTest) {
+        const head = (0, dom_js_1.panel)(term(def.title, method === 'mean.one.t' ? 'mean_interval' : 'interval_' + method), form);
+        head.dataset.argumentProcedure = 'interval.' + method;
+        return [head, out];
+    }
     const intro = (0, dom_js_1.el)('div', {}, (0, dom_js_1.el)('p', { class: 'test-intro' }, test_descriptions_js_1.testDescriptions[testMethod].summary), testSetup(testMethod)), head = (0, dom_js_1.panel)((variance_tests_js_1.varianceMethods[testMethod] ?? mean_tests_js_1.meanMethods[testMethod]).title, intro, form);
     head.dataset.primaryMethod = testMethod;
     head.receiveRelated = snap => { const r = snap.result, controls = [a, ...(two || paired ? [b] : [])], keys = controls.map((_, i) => currentSourceKey(snap.sources[i])); if (keys.every(Boolean) && (!['assumptionTest', 'rankGroupTest'].includes(r.type) || r.groups?.length === controls.length && r.groups.every((g, i) => Array.isArray(g.values) && sameValues(g.values, sourceValues(snap.sources[i]))))) {
@@ -13503,8 +13898,6 @@ function intervalForm(method = 'mean.one.t', initialTest = null) {
     } if (['meanTest', 'meanResamplingTest', 'signTest', 'rankGroupTest'].includes(r.type) && !varianceTestMode) {
         alt.value = r.alternative;
         alt.updateHypothesisPreview?.();
-        if (r.confidence != null)
-            confidence.value = r.confidence;
     }
     else if (varianceTestMode) {
         alt.value = 'different';
@@ -13512,7 +13905,6 @@ function intervalForm(method = 'mean.one.t', initialTest = null) {
             varianceParameter.value = r.parameter;
             varianceAlt();
             alt.value = r.alternative;
-            confidence.value = r.confidence;
         }
     } return r.type === 'signTest' ? 'Compatible selections copied if still available; this test concerns the mean, not the median. Review the hypothesis.' : ['assumptionTest', 'rankGroupTest'].includes(r.type) && r.groups.length !== controls.length ? 'This test requires exactly two independent samples. Enter suitable sample statistics or select raw data.' : 'Compatible sample selections copied. Review the new hypothesis and calculate when ready.'; };
     head.selectMeanMethod = id => { if (id === testMethod || !mean_tests_js_1.meanMethods[id])
@@ -13674,7 +14066,7 @@ function variableForm() {
         }
         for (const f of cats) {
             const svg = (0, plots_js_2.barPlot)(f.rows);
-            out.append((0, dom_js_1.panel)(f.label, (0, dom_js_1.el)('p', {}, `${f.n} valid; ${f.missing} missing; ${f.filtered} filtered out` + f.outlierInfo), svg, (0, dom_js_1.table)(['Category', term('Count', 'frequency'), term('Relative frequency', 'relative_frequency')], f.rows.map(r => [r.value, r.n, fmt(r.n / f.n)])), details('Export graph', svgExport(svg))));
+            out.append((0, dom_js_1.panel)(f.label, (0, dom_js_1.el)('p', {}, `${f.n} valid; ${f.missing} missing; ${f.filtered} filtered out` + f.outlierInfo), svg, (0, dom_js_1.table)(['Category', term('Count', 'frequency'), term('Relative frequency', 'relative_frequency')], f.rows.map(r => [r.display ?? r.value, r.n, fmt(r.n / f.n)])), details('Export graph', svgExport(svg))));
         }
     }
     axis.onchange = () => { comparisonAxis = axis.value; run(); };
@@ -13695,7 +14087,7 @@ function relationshipMeasure(a) { return a.term === 'pearson' ? 'Correlation' : 
 function explorerType(level) { return ({ scale: 'Quantitative', nominal: 'Categorical (nominal)', ordinal: 'Categorical (ordinal)', identifier: 'Identifier' })[level] ?? level; }
 function renderDatasetReport(p, report) { const o = report.overview; appendDefined(p, (0, dom_js_1.el)('p', {}, `${o.rows.length} of ${o.columns} variables; ${o.retainedRows === null ? 'independent lists' : o.retainedRows + ' of ' + o.originalRows + ' rows retained'}. ${o.missing} missing and ${o.invalid} invalid numeric cells.`), (0, dom_js_1.table)(['Variable', 'Type', 'Valid', 'Missing', 'Invalid', 'Distinct'], o.rows.map(r => [r.name, r.level, r.valid, r.missing, r.invalid, r.unique]))); const s = report.sections, categories = s.categoricalSummaries ?? (Array.isArray(s.categorical) ? s.categorical : null); if (s.quantitative)
     appendDefined(p, details('Quantitative summaries', (0, dom_js_1.table)(['Variable', 'n', 'Mean', 'SD', 'Min', 'Q1', 'Median', 'Q3', 'Max'], s.quantitative.map(r => [r.name, r.valid, ...['mean', 'sd', 'min', 'q1', 'median', 'q3', 'max'].map(k => fmt(r[k]))])))); if (categories)
-    appendDefined(p, details('Categorical summaries', ...categories.map(r => (0, dom_js_1.el)('div', {}, (0, dom_js_1.el)('h3', {}, r.name), (0, dom_js_1.table)(['Category', 'Count', 'Relative frequency'], r.rows.slice(0, 100).map(v => [v.value, v.n, fmt(v.n / r.n)])))))); if (Object.hasOwn(s, 'quality'))
+    appendDefined(p, details('Categorical summaries', ...categories.map(r => (0, dom_js_1.el)('div', {}, (0, dom_js_1.el)('h3', {}, r.name), (0, dom_js_1.table)(['Category', 'Count', 'Relative frequency'], r.rows.slice(0, 100).map(v => [v.display ?? v.value, v.n, fmt(v.n / r.n)])))))); if (Object.hasOwn(s, 'quality'))
     appendDefined(p, details('Data quality', (0, dom_js_1.el)('p', {}, s.quality ? `${s.quality.extra} repeated rows in ${s.quality.groups} sets.` : 'Duplicate rows not defined for independent lists.'), (0, dom_js_1.table)(['Variable', 'Observation'], o.rows.filter(r => r.constant || r.possibleId || !r.valid).map(r => [r.name, [r.constant ? 'Constant' : '', r.possibleId ? 'Possible identifier' : '', !r.valid ? 'No valid values' : ''].filter(Boolean).join('; ')])))); for (const [k, title] of [['numeric', 'Correlation matrix'], ['categorical', 'Categorical association matrix'], ['mixed', 'Mixed-variable associations']]) {
     const m = k === 'categorical' ? (s.categoricalMatrix ?? (!Array.isArray(s.categorical) ? s.categorical : null)) : s[k];
     if (m)
@@ -13995,6 +14387,7 @@ function dataQualityForm() {
     return [(0, dom_js_1.panel)('Assess Data Quality', (0, dom_js_1.el)('p', {}, 'Screen a dataset for missing, invalid or repeated observations before conducting an analysis. No observations are removed automatically.'), field('Dataset', ds), filter.element), out];
 }
 function datasetForm() {
+    const matrixLines = { fit: false, identity: false };
     const ds = (0, dom_js_1.select)([]), choices = (0, dom_js_1.el)('div', { class: 'dataset-choices' }), out = (0, dom_js_1.el)('div'), hint = (0, dom_js_1.el)('p', { class: 'muted' });
     let checks = [], fingerprint = '', lastId = '', chosenByDataset = new Map(), pairChoices = new Map();
     const current = () => state.datasets.find(d => d.id === ds.value);
@@ -14061,7 +14454,7 @@ function datasetForm() {
             lazy('Categorical summaries', area => { const rows = o.rows.filter(r => ['nominal', 'ordinal'].includes(r.level)); report.sections.categoricalSummaries = []; for (const r of rows) {
                 const s = (0, dataset_explorer_js_1.categorySummary)(r);
                 report.sections.categoricalSummaries.push({ name: r.name, ...s });
-                area.append((0, dom_js_1.el)('h3', {}, r.name), (0, dom_js_1.el)('p', { class: 'muted' }, `${s.n} valid; ${s.missing} missing.`), (0, dom_js_1.table)(['Category', term('Frequency', 'frequency'), term('Relative frequency', 'relative_frequency')], s.rows.slice(0, 100).map(x => [x.value, x.n, fmt(x.n / s.n)])));
+                area.append((0, dom_js_1.el)('h3', {}, r.name), (0, dom_js_1.el)('p', { class: 'muted' }, `${s.n} valid; ${s.missing} missing.`), (0, dom_js_1.table)(['Category', term('Frequency', 'frequency'), term('Relative frequency', 'relative_frequency')], s.rows.slice(0, 100).map(x => [x.display ?? x.value, x.n, fmt(x.n / s.n)])));
                 if (s.rows.length > 100)
                     area.append((0, dom_js_1.el)('p', {}, 'First 100 categories shown; the report includes all categories.'));
             } if (!rows.length)
@@ -14105,9 +14498,9 @@ function datasetForm() {
                     if (kind === 'numeric')
                         lazy('Scatterplot matrix', area => { const m = o.rows.filter(r => r.level === 'scale'); if (m.length > 8)
                             throw Error('Select at most eight quantitative variables for the scatterplot matrix.'); if (o.indices.length * m.length ** 2 > 100000)
-                            throw Error('Filter the data or select fewer variables for the scatterplot matrix.'); area.append((0, dom_js_1.el)('p', {}, 'Each graph uses rows with both measurements present. The diagonal identifies the variable; the upper triangle is omitted to avoid repeating plots.')); area.append((0, dom_js_1.table)(['Y / X', ...m.map(r => r.name)], m.map((r, i) => [r.name, ...m.map((s, j) => { if (i === j)
+                            throw Error('Filter the data or select fewer variables for the scatterplot matrix.'); area.append((0, dom_js_1.el)('p', {}, 'Each graph uses rows with both measurements present. The diagonal identifies the variable; the upper triangle is omitted to avoid repeating plots.')); area.append(scatterLineControls(matrixLines, area), (0, dom_js_1.table)(['Y / X', ...m.map(r => r.name)], m.map((r, i) => [r.name, ...m.map((s, j) => { if (i === j)
                                 return r.name; if (j > i)
-                                return '—'; const a = d.columns.find(c => c.id === s.id), b = d.columns.find(c => c.id === r.id), pair = (0, engine_js_1.relationship)(d, a, b, null, o.indices); return (0, dom_js_1.el)('div', { class: 'dataset-mini-plot', style: `width:${m.length <= 3 ? 340 : 240}px` }, (0, plots_js_2.scatter)(pair.points), (0, dom_js_1.el)('small', {}, `n = ${pair.n}`)); })]))); });
+                                return '—'; const a = d.columns.find(c => c.id === s.id), b = d.columns.find(c => c.id === r.id), pair = (0, engine_js_1.relationship)(d, a, b, null, o.indices); return (0, dom_js_1.el)('div', { class: 'dataset-mini-plot', style: `width:${m.length <= 3 ? 340 : 240}px` }, (0, plots_js_2.scatter)(pair.points, matrixLines), (0, dom_js_1.el)('small', {}, `n = ${pair.n}`)); })]))); });
                 }
                 for (const [kind, title] of [['mixed', 'Comparative histograms and boxplots'], ['categorical', 'Contingency tables']])
                     lazy(title, area => {
@@ -14204,27 +14597,28 @@ function datasetForm() {
     selectionSection.open = !!hint.textContent;
     return [(0, dom_js_1.panel)('Dataset Explorer', (0, dom_js_1.el)('p', {}, 'Get to know a dataset before choosing a statistical procedure. Select variables to include in the overview. Expand a section when you want more detail.'), field('Dataset', ds), filter.element, selectionSection, hint), out];
 }
-function relationshipDetail(a, modified = false, { responsePlot = false, showAdvanced = config.exploration.showAdvancedSummary } = {}) { const p = (0, dom_js_1.panel)(`${a.response} × ${a.predictor}`, (0, dom_js_1.el)('p', {}, `${a.n} valid pairs; ${a.excluded} excluded (missing or invalid)`), a.level ? (0, dom_js_1.el)('p', { class: 'muted' }, 'Explanatory variable: ' + explorerType(a.level)) : null); const measure = advancedMeasureAllowed(a) ? metric(a.measure, fmt(a.value), a.term) : null; if (measure)
+function relationshipDetail(a, modified = false, { responsePlot = false, showAdvanced = config.exploration.showAdvancedSummary, scatterOptions = null } = {}) { const p = (0, dom_js_1.panel)(`${a.response} × ${a.predictor}`, (0, dom_js_1.el)('p', {}, `${a.n} valid pairs; ${a.excluded} excluded (missing or invalid)`), a.level ? (0, dom_js_1.el)('p', { class: 'muted' }, 'Explanatory variable: ' + explorerType(a.level)) : null); const measure = advancedMeasureAllowed(a) ? metric(a.measure, fmt(a.value), a.term) : null; if (measure)
     appendDefined(p, a.term === 'pearson' || showAdvanced || a.term === 'roc_auc' ? measure : details('Additional association measure', measure)); const magnitude = (0, interpretation_js_1.associationLabel)(a.value, a.term); if (config.exploration.strengthBenchmarks !== false && advancedMeasureAllowed(a) && magnitude && Number.isFinite(a.value))
     appendDefined(p, details('Interpreting association strength', (0, dom_js_1.el)('p', {}, `Magnitude: ${magnitude.toLowerCase()} by conventional descriptive benchmarks (${a.term === 'pearson' ? '|r|: 0.1, 0.3, 0.5' : 'η²: 0.01, 0.06, 0.14'}). Context matters; these are not significance thresholds.`))); if (a.groups) {
-    const svg = (0, plots_js_2.histBox)(a.groups, { modified: modified });
-    appendDefined(p, (0, dom_js_1.table)(['Group', term('n', 'n'), term('Mean', 'mean'), term('SD', 'sd')], a.groups.map(g => [g.label, g.n, fmt(g.mean), fmt(g.sd)])), svg, details('Export graph', svgExport(svg)));
+    const svg = (0, plots_js_2.histBox)(a.groups.map(g => ({ ...g, label: g.display ?? g.label })), { modified: modified });
+    appendDefined(p, (0, dom_js_1.table)(['Group', term('n', 'n'), term('Mean', 'mean'), term('SD', 'sd')], a.groups.map(g => [g.display ?? g.label, g.n, fmt(g.mean), fmt(g.sd)])), svg, details('Export graph', svgExport(svg)));
     if (a.groups.length === 2) {
         const [g, h] = a.groups;
-        appendDefined(p, (0, dom_js_1.el)('p', {}, `Mean difference (${g.label} − ${h.label}): ${fmt(g.mean - h.mean)}.`));
+        appendDefined(p, (0, dom_js_1.el)('p', {}, `Mean difference (${g.display ?? g.label} − ${h.display ?? h.label}): ${fmt(g.mean - h.mean)}.`));
     }
 }
 else if (a.points) {
-    const svg = responsePlot ? (0, plots_js_2.scatter)(a.points.map(([y, x]) => [x, y]), { xLabel: a.predictor, yLabel: a.response }) : (0, plots_js_2.scatter)(a.points);
-    appendDefined(p, term('Scatterplot', 'scatter'), svg, details('Export graph', svgExport(svg)));
+    const options = scatterOptions ?? { fit: false, identity: false };
+    const svg = responsePlot ? (0, plots_js_2.scatter)(a.points.map(([y, x]) => [x, y]), { ...options, xLabel: a.predictor, yLabel: a.response }) : (0, plots_js_2.scatter)(a.points, options);
+    appendDefined(p, term('Scatterplot', 'scatter'), scatterOptions ? null : scatterLineControls(options, p), svg, details('Export graph', svgExport(svg)));
 }
 else {
-    appendDefined(p, term('Cross-tabulation', 'cross_tab'), (0, dom_js_1.table)(['Response / explanatory', ...a.cols], a.rows.map((x, i) => [x, ...a.counts[i]])));
+    appendDefined(p, term('Cross-tabulation', 'cross_tab'), (0, dom_js_1.table)(['Response / explanatory', ...(a.colDisplay ?? a.cols)], a.rows.map((x, i) => [a.rowDisplay?.[i] ?? x, ...a.counts[i]])));
     const rt = a.counts.map(r => r.reduce((s, v) => s + v, 0)), ct = a.cols.map((_, j) => a.counts.reduce((s, r) => s + r[j], 0));
     for (const [title, denom] of [['Row percentages', (i, j) => rt[i]], ['Column percentages', (i, j) => ct[j]], ['Overall percentages', () => a.n]])
-        appendDefined(p, details(title, (0, dom_js_1.el)('p', {}, title === 'Row percentages' ? 'Each row adds to 100% (apart from rounding).' : title === 'Column percentages' ? 'Each column adds to 100% (apart from rounding).' : 'All cells together add to 100% (apart from rounding).'), (0, dom_js_1.table)(['Response / explanatory', ...a.cols], a.rows.map((x, i) => [x, ...a.counts[i].map((v, j) => denom(i, j) ? fmt(100 * v / denom(i, j)) + '%' : 'Undefined')]))));
+        appendDefined(p, details(title, (0, dom_js_1.el)('p', {}, title === 'Row percentages' ? 'Each row adds to 100% (apart from rounding).' : title === 'Column percentages' ? 'Each column adds to 100% (apart from rounding).' : 'All cells together add to 100% (apart from rounding).'), (0, dom_js_1.table)(['Response / explanatory', ...(a.colDisplay ?? a.cols)], a.rows.map((x, i) => [a.rowDisplay?.[i] ?? x, ...a.counts[i].map((v, j) => denom(i, j) ? fmt(100 * v / denom(i, j)) + '%' : 'Undefined')]))));
 } return p; }
-function relationshipForm() { const ds = (0, dom_js_1.select)(state.datasets.filter(d => d.kind === 'rectangular').map(d => [d.id, d.name])), focal = (0, dom_js_1.select)([]), candidateArea = (0, dom_js_1.el)('div'), positive = (0, dom_js_1.select)([]), positiveField = field('Positive class (higher score predicts this class)', positive, 'roc_auc'), boxType = (0, dom_js_1.select)([['standard', 'Standard (minimum to maximum)'], ['modified', 'Modified (identify outliers)']], 'standard'), out = (0, dom_js_1.el)('div'), advancedSummary = (0, dom_js_1.el)('input', { type: 'checkbox', checked: config.exploration.showAdvancedSummary !== false }); let checks = []; const candidateChoices = new Map(), detailChoices = new Map(); let candidateKey = ''; const rememberCandidates = () => { if (candidateKey)
+function relationshipForm() { const scatterOptions = { fit: false, identity: false }; const ds = (0, dom_js_1.select)(state.datasets.filter(d => d.kind === 'rectangular').map(d => [d.id, d.name])), focal = (0, dom_js_1.select)([]), candidateArea = (0, dom_js_1.el)('div'), positive = (0, dom_js_1.select)([]), positiveField = field('Positive class (higher score predicts this class)', positive, 'roc_auc'), boxType = (0, dom_js_1.select)([['standard', 'Standard (minimum to maximum)'], ['modified', 'Modified (identify outliers)']], 'standard'), out = (0, dom_js_1.el)('div'), advancedSummary = (0, dom_js_1.el)('input', { type: 'checkbox', checked: config.exploration.showAdvancedSummary !== false }); let checks = []; const candidateChoices = new Map(), detailChoices = new Map(); let candidateKey = ''; const rememberCandidates = () => { if (candidateKey)
     candidateChoices.set(candidateKey, new Set(checks.filter(b => b.checked).map(b => b.value))); }; const filter = analysisFilter(() => { const d = state.datasets.find(d => d.id === ds.value); return d ? { d, key: d.id } : null; }, () => { refreshPositive(); out.replaceChildren(); }); function refresh() { const d = state.datasets.find(d => d.id === ds.value), previous = focal.value; focal.replaceChildren(); filter.refresh(); if (!d) {
     candidateArea.replaceChildren();
     checks = [];
@@ -14246,7 +14640,7 @@ function relationshipForm() { const ds = (0, dom_js_1.select)(state.datasets.fil
     const sample = (0, filters_js_1.selectSample)(d, r.id, [filter.get()]), levels = (0, engine_js_1.frequencies)(sample.values, r).rows;
     if (levels.length === 2) {
         for (const l of levels)
-            positive.append((0, dom_js_1.el)('option', { value: l.value }, l.value));
+            positive.append((0, dom_js_1.el)('option', { value: l.value }, l.display ?? l.value));
         if (levels.some(l => l.value === prev))
             positive.value = prev;
         positiveField.hidden = false;
@@ -14275,7 +14669,7 @@ catch { } } relationshipTransfer = (id, response, predictor, f) => { ds.value = 
     function toggleDetail(i) { const host = detailPanels[i], checked = detailChecks[i].checked; if (!checked)
         host.replaceChildren(); if (checked && !host.firstElementChild) {
         try {
-            host.append(relationshipDetail(rs[i], boxType.value === 'modified', { responsePlot: true, showAdvanced: advancedSummary.checked }));
+            host.append(relationshipDetail(rs[i], boxType.value === 'modified', { responsePlot: true, showAdvanced: advancedSummary.checked, scatterOptions }));
         }
         catch (e) {
             host.append(warning(e.message));
@@ -14287,7 +14681,7 @@ catch { } } relationshipTransfer = (id, response, predictor, f) => { ds.value = 
 }
 catch (e) {
     out.append(warning(e.message));
-} } return [(0, dom_js_1.panel)(term('Response Explorer', 'relationship'), (0, dom_js_1.el)('p', {}, 'Use an observation table (one row per observation). Check that the variable types are correct in Variable View. Multiple measurements of the same person may be related rather than independent.'), (0, dom_js_1.el)('div', { class: 'form-grid' }, field('Dataset', ds), field('Response variable', focal, 'response_variable')), filter.element, (0, dom_js_1.el)('p', {}, term('Explanatory variables', 'explanatory_variable'), ' (large sets start unchecked)'), candidateArea, (0, dom_js_1.el)('div', { class: 'toolbar' }, (0, dom_js_1.button)('Select all', () => { checks.forEach(x => x.checked = true); rememberCandidates(); out.replaceChildren(); }), (0, dom_js_1.button)('Select none', () => { checks.forEach(x => x.checked = false); rememberCandidates(); out.replaceChildren(); }), (0, dom_js_1.button)('Quantitative', () => { const d = state.datasets.find(d => d.id === ds.value); checks.forEach(b => b.checked = d?.columns.find(c => c.id === b.value)?.level === 'scale'); rememberCandidates(); out.replaceChildren(); }), (0, dom_js_1.button)('Categorical', () => { const d = state.datasets.find(d => d.id === ds.value); checks.forEach(b => b.checked = ['nominal', 'ordinal'].includes(d?.columns.find(c => c.id === b.value)?.level)); rememberCandidates(); out.replaceChildren(); }), (0, dom_js_1.button)('Explore relationships', () => run(), 'primary')), details('Graph settings', field('Boxplot type', boxType, 'graph_boxplot')), details('Advanced association options', (0, dom_js_1.el)('label', { class: 'advanced-association-choice' }, advancedSummary, ' Show advanced association estimates in summary'), positiveField)), out]; }
+} } return [(0, dom_js_1.panel)(term('Response Explorer', 'relationship'), (0, dom_js_1.el)('p', {}, 'Use an observation table (one row per observation). Check that the variable types are correct in Variable View. Multiple measurements of the same person may be related rather than independent.'), (0, dom_js_1.el)('div', { class: 'form-grid' }, field('Dataset', ds), field('Response variable', focal, 'response_variable')), filter.element, (0, dom_js_1.el)('p', {}, term('Explanatory variables', 'explanatory_variable'), ' (large sets start unchecked)'), candidateArea, (0, dom_js_1.el)('div', { class: 'toolbar' }, (0, dom_js_1.button)('Select all', () => { checks.forEach(x => x.checked = true); rememberCandidates(); out.replaceChildren(); }), (0, dom_js_1.button)('Select none', () => { checks.forEach(x => x.checked = false); rememberCandidates(); out.replaceChildren(); }), (0, dom_js_1.button)('Quantitative', () => { const d = state.datasets.find(d => d.id === ds.value); checks.forEach(b => b.checked = d?.columns.find(c => c.id === b.value)?.level === 'scale'); rememberCandidates(); out.replaceChildren(); }), (0, dom_js_1.button)('Categorical', () => { const d = state.datasets.find(d => d.id === ds.value); checks.forEach(b => b.checked = ['nominal', 'ordinal'].includes(d?.columns.find(c => c.id === b.value)?.level)); rememberCandidates(); out.replaceChildren(); }), (0, dom_js_1.button)('Explore relationships', () => run(), 'primary')), details('Graph settings', field('Boxplot type', boxType, 'graph_boxplot'), scatterLineControls(scatterOptions, out)), details('Advanced association options', (0, dom_js_1.el)('label', { class: 'advanced-association-choice' }, advancedSummary, ' Show advanced association estimates in summary'), positiveField)), out]; }
 function welcome() { return (0, dom_js_1.panel)('Choose a procedure', (0, dom_js_1.el)('p', {}, 'Use the menus to enter or explore data, draw graphs, find probabilities, estimate population values with confidence intervals, or test a claim.'), (0, dom_js_1.el)('div', { class: 'toolbar' }, available('prob.normal') ? (0, dom_js_1.button)('Normal calculator', () => openFeature('prob.normal')) : null, available('test.mean.one.t') ? (0, dom_js_1.button)('One-sample t test', () => openFeature('test.mean.one.t')) : null, available('explore.relationship') ? (0, dom_js_1.button)('Response Explorer', () => openFeature('explore.relationship')) : null)); }
 const assumptionH1 = method => assumption_tests_js_1.assumptionMethods[method].kind === 'normality' ? 'The population distribution is not normal.' : method.endsWith('bartlett') ? 'Not all population variances are equal.' : 'At least two population spreads differ (as assessed by absolute deviations).';
 function formalAssessment(groups, kind, residuals = false) { const ids = Object.keys(assumption_tests_js_1.assumptionMethods).filter(id => assumption_tests_js_1.assumptionMethods[id].kind === kind && !id.endsWith('.qq') && available(id) && groups.every(g => Array.isArray(g.values))); if (!ids.length)
@@ -14388,7 +14782,7 @@ function relatedTestSection(snap) { if (config.hypothesisTests.showRelatedTests 
     return null; const r = snap.result, id = r.type === 'test' ? 'test.mean.one.t' : r.method; if (!related_tests_js_1.relatedTests[id])
     return null; const rows = related_tests_js_1.relatedTests[id].filter(e => e.id ? available(e.id) : config.hypothesisTests.showPlannedRelatedTests !== false); if (!rows.length)
     return null; return details('Related tests', (0, dom_js_1.el)('p', { class: 'muted' }, ['randomnessTest', 'orderTest'].includes(r.type) ? 'Consider the type of sequence and the pattern you want to detect. Keep the original order; independence is being investigated, not assumed. Opening a test does not calculate it.' : 'Consider what you want to learn and how the data were collected. Most tests below require simple random samples and independent observations (or independent pairs for matched data). Check the individual test’s requirements. Opening a test does not calculate it.'), ...rows.map(e => (0, dom_js_1.el)('div', { class: 'related-test-entry' }, e.id ? (0, dom_js_1.button)(e.title, () => openRelated(e.id, snap), 'related-test-link') : (0, dom_js_1.el)('strong', {}, e.title + ' (planned)'), (0, dom_js_1.el)('p', {}, e.advice)))); }
-function restoreRelated() { const prior = relatedStack.pop(); if (!prior)
+function restoreRelatedInternal() { const prior = relatedStack.pop(); if (!prior)
     return; const host = $('analysis'); host.replaceChildren(...prior.nodes); analysisId = prior.id; refreshAnalysis = prior.refresh; show(prior.workspace); host.scrollTop = prior.scroll; }
 function relatedPanes(id) { let panes; if (mean_resampling_js_1.meanResamplingMethods[id])
     panes = meanResamplingForm(id);
@@ -14416,10 +14810,16 @@ else if (proportion_tests_js_1.proportionMethods[id])
     panes = proportionTestForm(id);
 else
     throw Error('Select the related procedure from the Tests menu.'); return panes; }
-function openRelated(id, snap) { if (!available(id))
+function openRelatedInternal(id, snap) { if (!available(id))
     return; const host = $('analysis'); relatedStack.push({ nodes: [...host.childNodes], id: analysisId, refresh: refreshAnalysis, workspace, scroll: host.scrollTop }); refreshAnalysis = null; analysisId = id; try {
     const panes = relatedPanes(id);
-    const head = panes[0], message = head.receiveRelated?.(snap) ?? 'Select the appropriate data and review the hypothesis.';
+    const head = panes[0], previous = relatedStack.at(-1)?.nodes[0], previousId = argumentProcedure(previous), targetSpec = argumentControls(head), differentParameter = !!previousId && (previousId.startsWith('test.median.') !== id.startsWith('test.median.')), privateHypothesis = differentParameter && targetSpec ? [...targetSpec.fields].filter(([k]) => ['reference', 'alternative', 'medianReference', 'medianAlternative'].includes(k)).map(([, c]) => [c, c.value]) : [], message = head.receiveRelated?.(snap) ?? 'Select the appropriate data and review the hypothesis.';
+    for (const [c, value] of privateHypothesis) {
+        c.value = value;
+        c.updateHypothesisPreview?.();
+    }
+    if (argumentFamily(previousId) && argumentFamily(previousId) === argumentFamily(id) && targetSpec?.transferable())
+        head.argumentRelatedMessage = true;
     head.prepend((0, dom_js_1.el)('div', { class: 'related-navigation' }, (0, dom_js_1.button)('Back to previous analysis', restoreRelated), (0, dom_js_1.el)('p', { class: 'muted' }, message)));
     host.replaceChildren(...panes);
     show('analysis');
@@ -14437,7 +14837,7 @@ function canonicalTestId(id) { if (id === 'test.gof.exact' || id === 'test.gof.s
     id = 'test.mean.two.welch'; if (id === 'test.mean.one.z')
     id = 'test.mean.one.t'; return id; }
 function available(id) { return features.some(f => f.id === id && f.status === 'implemented' && f.prominence !== 'hidden'); }
-function openFeature(id) {
+function openFeatureInternal(id) {
     while (relatedStack.length)
         restoreRelated();
     const requested = id;

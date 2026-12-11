@@ -1,183 +1,82 @@
 [
   {
-    "id": "demo",
-    "name": "Illustrative study (synthetic)",
-    "category": "Synthetic data",
-    "directory": "Synthetic Data/demo",
-    "rows": 12,
+    "id": "ansur-ii",
+    "name": "ANSUR II – Body Measurements (400)",
+    "category": "Human Body · stratified classroom sample",
+    "directory": "ANSUR II",
+    "visible": true,
+    "metadata": "metadata.json",
+    "rows": 400,
+    "variables": 23
+  },
+  {
+    "id": "Belton-Cemetery-Ages",
+    "name": "Belton Cemetery Ages",
+    "category": "Uncategorized",
+    "directory": "Belton Cemetery Ages",
+    "visible": true,
+    "rows": 31,
+    "variables": 4,
+    "metadata": "metadata.json"
+  },
+  {
+    "id": "Belton-Cemetery-Birthdays",
+    "name": "Belton Cemetery Birthdays",
+    "category": "Uncategorized",
+    "directory": "Belton Cemetery Birthdays",
+    "visible": true,
+    "rows": 7,
     "variables": 5,
     "metadata": "metadata.json"
   },
   {
-    "id": "iris",
-    "name": "Iris flower measurements",
-    "category": "Botany · real observations",
-    "directory": "Natural Sciences/iris",
-    "rows": 150,
-    "variables": 5,
-    "metadata": "metadata.json"
-  },
-  {
-    "id": "breast-cancer",
-    "name": "Wisconsin diagnostic breast cancer",
-    "category": "Health · real observations",
-    "directory": "Health/breast-cancer",
-    "rows": 569,
-    "variables": 31,
-    "metadata": "metadata.json"
-  },
-  {
-    "id": "engel",
-    "name": "Engel household expenditure",
-    "category": "Economics · historical household records",
-    "directory": "Economics/engel",
-    "rows": 235,
-    "variables": 2,
-    "metadata": "metadata.json"
-  },
-  {
-    "id": "statecrime",
-    "name": "U.S. state crime and demographics (2009)",
-    "category": "Public data · state-level records",
-    "directory": "Public Data/statecrime",
-    "rows": 51,
+    "id": "College-Data",
+    "name": "College Data",
+    "category": "Uncategorized",
+    "directory": "College Data",
+    "visible": true,
+    "rows": 349,
     "variables": 8,
     "metadata": "metadata.json"
   },
   {
-    "id": "co2",
-    "name": "Mauna Loa weekly atmospheric CO₂",
-    "category": "Environment · time series",
-    "directory": "Natural Sciences/co2",
-    "rows": 2284,
-    "variables": 2,
-    "metadata": "metadata.json"
-  },
-  {
-    "id": "macrodata",
-    "name": "U.S. quarterly macroeconomic indicators",
-    "category": "Economics · time series",
-    "directory": "Economics/macrodata",
-    "rows": 203,
-    "variables": 14,
-    "metadata": "metadata.json"
-  },
-  {
-    "id": "grunfeld",
-    "name": "Grunfeld firm investment",
-    "category": "Economics · repeated observations",
-    "directory": "Economics/grunfeld",
-    "rows": 220,
+    "id": "Cube-Stacking",
+    "name": "Cube Stacking",
+    "category": "Uncategorized",
+    "directory": "Cube Stacking",
+    "visible": true,
+    "rows": 25,
     "variables": 5,
     "metadata": "metadata.json"
   },
   {
-    "id": "anes96",
-    "name": "1996 American National Election Study",
-    "category": "Survey · historical respondents",
-    "directory": "Surveys/anes96",
-    "rows": 944,
-    "variables": 11,
-    "metadata": "metadata.json"
-  },
-  {
-    "id": "runs-fair-coin",
-    "name": "Independent fair coin tosses",
-    "category": "Randomness · synthetic sequences",
-    "directory": "Synthetic Data/Randomness/runs-fair-coin",
-    "rows": 100,
-    "variables": 2,
-    "metadata": "metadata.json"
-  },
-  {
-    "id": "runs-biased-coin",
-    "name": "Independent biased coin tosses",
-    "category": "Randomness · synthetic sequences",
-    "directory": "Synthetic Data/Randomness/runs-biased-coin",
-    "rows": 100,
-    "variables": 2,
-    "metadata": "metadata.json"
-  },
-  {
-    "id": "runs-clustered-coin",
-    "name": "Clustered coin outcomes",
-    "category": "Randomness · synthetic sequences",
-    "directory": "Synthetic Data/Randomness/runs-clustered-coin",
-    "rows": 100,
-    "variables": 2,
-    "metadata": "metadata.json"
-  },
-  {
-    "id": "runs-alternating-coin",
-    "name": "Alternating coin outcomes",
-    "category": "Randomness · synthetic sequences",
-    "directory": "Synthetic Data/Randomness/runs-alternating-coin",
-    "rows": 100,
-    "variables": 2,
-    "metadata": "metadata.json"
-  },
-  {
-    "id": "runs-normal",
-    "name": "Independent normal observations",
-    "category": "Randomness · synthetic sequences",
-    "directory": "Synthetic Data/Randomness/runs-normal",
-    "rows": 100,
-    "variables": 2,
-    "metadata": "metadata.json"
-  },
-  {
-    "id": "runs-uniform",
-    "name": "Independent uniform observations",
-    "category": "Randomness · synthetic sequences",
-    "directory": "Synthetic Data/Randomness/runs-uniform",
-    "rows": 100,
-    "variables": 2,
-    "metadata": "metadata.json"
-  },
-  {
-    "id": "runs-trend",
-    "name": "Increasing trend",
-    "category": "Randomness · synthetic sequences",
-    "directory": "Synthetic Data/Randomness/runs-trend",
-    "rows": 100,
-    "variables": 2,
-    "metadata": "metadata.json"
-  },
-  {
-    "id": "runs-cycle",
-    "name": "Cyclic sequence",
-    "category": "Randomness · synthetic sequences",
-    "directory": "Synthetic Data/Randomness/runs-cycle",
-    "rows": 100,
-    "variables": 2,
-    "metadata": "metadata.json"
-  },
-  {
-    "id": "runs-positive",
-    "name": "Positive serial correlation",
-    "category": "Randomness · synthetic sequences",
-    "directory": "Synthetic Data/Randomness/runs-positive",
-    "rows": 100,
-    "variables": 2,
-    "metadata": "metadata.json"
-  },
-  {
-    "id": "runs-negative",
-    "name": "Negative serial correlation",
-    "category": "Randomness · synthetic sequences",
-    "directory": "Synthetic Data/Randomness/runs-negative",
-    "rows": 100,
-    "variables": 2,
-    "metadata": "metadata.json"
-  },
-  {
-    "id": "ansur-ii-classroom",
-    "name": "ANSUR II – Body Measurements (400)",
-    "category": "Human Body · stratified classroom sample",
-    "directory": "Human Body/ANSUR II/classroom-sample",
+    "id": "Heights-of-Athletes",
+    "name": "Heights of Athletes",
+    "category": "Uncategorized",
+    "directory": "Heights of Athletes",
     "visible": true,
-    "rows": 400,
-    "variables": 23,
+    "rows": 30,
+    "variables": 8,
+    "metadata": "metadata.json"
+  },
+  {
+    "id": "LA-and-Houston-Weather",
+    "name": "LA and Houston Weather",
+    "category": "Uncategorized",
+    "directory": "LA and Houston Weather",
+    "visible": true,
+    "rows": 366,
+    "variables": 7,
+    "metadata": "metadata.json"
+  },
+  {
+    "id": "NAEP",
+    "name": "NAEP",
+    "category": "Uncategorized",
+    "directory": "NAEP",
+    "visible": true,
+    "rows": 50,
+    "variables": 3,
     "metadata": "metadata.json"
   }
 ]

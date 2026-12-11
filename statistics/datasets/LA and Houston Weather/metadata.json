@@ -1,0 +1,29 @@
+{
+  "csvHash": "6707cd8e23f0dbb698feda0cac8675a7b68488cbfad85b93f922b95a95e6e807",
+  "id": "LA-and-Houston-Weather",
+  "name": "LA and Houston Weather",
+  "category": "Uncategorized",
+  "type": "observationTable",
+  "rows": 366,
+  "variableCount": 7,
+  "variables": {
+    "LA Crimes": {
+      "measurementLevel": "scale"
+    },
+    "LA Hi Temp": {
+      "measurementLevel": "scale"
+    },
+    "LA Low Temp": {
+      "measurementLevel": "scale"
+    },
+    "LA Humidity": {
+      "measurementLevel": "scale"
+    },
+    "Hou Hi Temp": {
+      "measurementLevel": "scale"
+    },
+    "Hou Low Temp": {
+      "measurementLevel": "scale"
+    }
+  }
+}

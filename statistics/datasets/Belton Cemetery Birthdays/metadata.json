@@ -1,0 +1,26 @@
+{
+  "csvHash": "387440cbe1e780b525b141651dc63d91a8b1fb3729460855f8d28867cb520ca8",
+  "id": "Belton-Cemetery-Birthdays",
+  "name": "Belton Cemetery Birthdays",
+  "category": "Uncategorized",
+  "type": "observationTable",
+  "rows": 7,
+  "variableCount": 5,
+  "variables": {
+    "Day of week": {
+      "measurementLevel": "nominal"
+    },
+    "Up to 1880": {
+      "measurementLevel": "scale"
+    },
+    "Up to 1920": {
+      "measurementLevel": "scale"
+    },
+    "Up to 1960": {
+      "measurementLevel": "scale"
+    },
+    "Up to 2000": {
+      "measurementLevel": "scale"
+    }
+  }
+}

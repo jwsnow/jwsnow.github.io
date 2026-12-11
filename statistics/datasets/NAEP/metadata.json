@@ -1,0 +1,20 @@
+{
+  "csvHash": "e04236f4fcc97bc382fd0652a11777b5f56ea4d2323ba239d2debb99c348614f",
+  "id": "NAEP",
+  "name": "NAEP",
+  "category": "Uncategorized",
+  "type": "observationTable",
+  "rows": 50,
+  "variableCount": 3,
+  "variables": {
+    "State": {
+      "measurementLevel": "nominal"
+    },
+    "Math": {
+      "measurementLevel": "scale"
+    },
+    "Reading": {
+      "measurementLevel": "scale"
+    }
+  }
+}

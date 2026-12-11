@@ -1,0 +1,10 @@
+This data consists of heights of athletes collected in Fall 2025. The data includes the measurements below in cm. Unless otherwise stated, the athletes are professional athletes.
+
+Heights of UT football players
+Heights of UFC fighters
+Heights of female volleyball players
+Heights of bull riders
+Heights of female college dancers
+Heights of WNBA players
+Heights of male soccer players
+Heights of female tennis players

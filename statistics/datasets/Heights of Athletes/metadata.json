@@ -1,0 +1,29 @@
+{
+  "csvHash": "57bae54844aaaa4fab0d5dd4ce3e7ca92ab6f83fe5b1f281e08154df22a2b10c",
+  "id": "Heights-of-Athletes",
+  "name": "Heights of Athletes",
+  "category": "Uncategorized",
+  "type": "independentLists",
+  "rows": 30,
+  "variableCount": 8,
+  "variables": {
+    "UTFB": {
+      "measurementLevel": "scale"
+    },
+    "UFC": {
+      "measurementLevel": "scale"
+    },
+    "Volley": {
+      "measurementLevel": "scale"
+    },
+    "Bull": {
+      "measurementLevel": "scale"
+    },
+    "Dancers": {
+      "measurementLevel": "scale"
+    },
+    "WNBA": {
+      "measurementLevel": "scale"
+    }
+  }
+}

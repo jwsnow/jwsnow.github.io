@@ -1,0 +1,23 @@
+{
+  "csvHash": "ac029ca8013fe10621d3c7b5f0708169fc9c0ab2d64e495d94cf158e47a385d2",
+  "id": "Belton-Cemetery-Ages",
+  "name": "Belton Cemetery Ages",
+  "category": "Uncategorized",
+  "type": "independentLists",
+  "rows": 31,
+  "variableCount": 4,
+  "variables": {
+    "Up to 1880": {
+      "measurementLevel": "scale"
+    },
+    "Up to 1920": {
+      "measurementLevel": "scale"
+    },
+    "Up to 1960": {
+      "measurementLevel": "scale"
+    },
+    "Up to 2000": {
+      "measurementLevel": "scale"
+    }
+  }
+}

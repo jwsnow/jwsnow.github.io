@@ -1,4 +1,0 @@
-About the data
-
-Synthetic teaching data, not real observations. A sinusoidal pattern with independent normal variation.
-Generated with Python Random seed 52129, sequentially across the ten datasets. Each row is in generation order. Do not sort by Outcome. Try the runs above and below the median test. A random generating process can produce apparently nonrandom results by chance.

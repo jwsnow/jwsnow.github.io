@@ -1,0 +1,35 @@
+{
+  "csvHash": "9cf1bd65ceca89becf2535b3539ccd5bb0d164c616b0b2444444ae975fc48424",
+  "id": "College-Data",
+  "name": "College Data",
+  "category": "Uncategorized",
+  "type": "observationTable",
+  "rows": 349,
+  "variableCount": 8,
+  "variables": {
+    "Size": {
+      "measurementLevel": "scale"
+    },
+    "Admission": {
+      "measurementLevel": "scale"
+    },
+    "Completion": {
+      "measurementLevel": "scale"
+    },
+    "Retention": {
+      "measurementLevel": "scale"
+    },
+    "Prop Frist Gen": {
+      "measurementLevel": "scale"
+    },
+    "Prop Female": {
+      "measurementLevel": "scale"
+    },
+    "Prop Married": {
+      "measurementLevel": "scale"
+    },
+    "Avg Cost": {
+      "measurementLevel": "scale"
+    }
+  }
+}

@@ -1,0 +1,1 @@
+This data gives the age at death of simple random samples of people from the Belton North Cemetery who DIED before 1880, between 1880 and 1920, between 1920 and 1960, and between 1960 and 2000.

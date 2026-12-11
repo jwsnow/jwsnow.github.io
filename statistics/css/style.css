@@ -206,3 +206,6 @@ svg.plot[data-standalone-plot=histogram],svg.plot[data-combined-histogram=true]{
 /* Help controls are circular even within touch-sized toolbars and flex rows. */
 button.help{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;flex:0 0 24px;width:24px!important;height:24px!important;min-width:24px!important;min-height:24px!important;max-width:24px;max-height:24px;padding:0!important;line-height:1;position:relative}
 @media(pointer:coarse){button.help::after{content:"";position:absolute;inset:-5px;border-radius:50%}}
+
+/* Shared overlay checkboxes for compact scatterplots and correlation diagnostics. */
+.scatter-line-controls{flex-wrap:wrap;align-items:center;gap:.5rem 1rem;margin:.35rem 0}.scatter-line-controls label{display:inline-flex;flex-wrap:wrap;align-items:center;gap:.3rem;max-width:100%;font-size:.9rem}.scatter-line-controls input{flex:none}

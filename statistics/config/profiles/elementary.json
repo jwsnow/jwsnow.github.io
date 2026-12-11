@@ -6,5 +6,9 @@
   },
   "hypothesisTests": {
     "showPlannedRelatedTests": false
-  }
+  },
+  "showSimulateMenu": false,
+  "showDevelopmentDatasets": false,
+  "showSaveResultButtons": false,
+  "showResultsWorkspace": false
 }

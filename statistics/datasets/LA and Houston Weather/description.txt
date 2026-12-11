@@ -1,0 +1,1 @@
+This data contains the daily high and low temperatures and humidity for Las Angeles and Houston in 2024. It also contains the daily number of crimes reported in Las Angeles. Each row is a day of the year, beginning on January 1.

@@ -1,0 +1,26 @@
+{
+  "csvHash": "ef9f00126322321bbe2515aeac04dfbf5b1ae1d122b02ee90cae981ab9e6a423",
+  "id": "Cube-Stacking",
+  "name": "Cube Stacking",
+  "category": "Uncategorized",
+  "type": "observationTable",
+  "rows": 25,
+  "variableCount": 5,
+  "variables": {
+    "Age": {
+      "measurementLevel": "scale"
+    },
+    "Cubes 1": {
+      "measurementLevel": "scale"
+    },
+    "Cubes 2": {
+      "measurementLevel": "scale"
+    },
+    "Cylinders 1": {
+      "measurementLevel": "scale"
+    },
+    "Cylinders 2": {
+      "measurementLevel": "scale"
+    }
+  }
+}
